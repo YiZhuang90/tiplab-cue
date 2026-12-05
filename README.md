@@ -1,9 +1,18 @@
-# Visual Cue
+<p align="center">
+  <img src="assets/logo.svg" width="84" height="84" alt="Visual Cue logo" />
+</p>
 
-> **Show & Tell context capture for AI coding agents.**  
-> Hotkey-triggered native screen region capture combining **video + voice + real-time physical keyboard + mouse clicks/scrolls** into tiny token-friendly MP4s and structured JSON timelines delivered straight to Antigravity via clipboard and MCP.
+<h1 align="center">Visual Cue</h1>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <strong>Show &amp; Tell context capture for AI coding agents.</strong><br/>
+  Hotkey-triggered native screen region capture combining <strong>video + voice + real-time physical keyboard + mouse clicks/scrolls + live/post-record laser annotations</strong> into tiny token-friendly MP4s and structured JSON timelines delivered straight to Antigravity via clipboard and MCP.
+</p>
+
+<p align="center">
+  <a href="https://github.com/YiZhuang90/visual-cue/releases"><img src="https://img.shields.io/github/v/release/YiZhuang90/visual-cue?style=flat&amp;color=34d399" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+</p>
 
 ---
 

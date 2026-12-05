@@ -30,21 +30,12 @@ jobs:
           npx tsc --noEmit
           npm run build
 
-      - name: Run Rust workspace tests
-        run: cargo test --workspace --locked
-
-      - name: Build release binaries
-        run: cargo build --release --locked -p clipper-mcp -p clipper-daemon
-
-      - name: Run MCP stdio compliance test
-        run: node tests/mcp_stdio.mjs
-
-      - name: Download FFmpeg and stage release archives
+      - name: Download FFmpeg and configure PATH
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
-          New-Item -ItemType Directory -Path release_stage/bin_only, release_stage/plugin/bin, release_stage/plugin/dist, release_stage/plugin/scripts -Force | Out-Null
+          New-Item -ItemType Directory -Path release_stage/bin_only -Force | Out-Null
 
           $ffmpegZip = 'release_stage/ffmpeg.zip'
           Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $ffmpegZip -UseBasicParsing
@@ -64,6 +55,26 @@ jobs:
             & $mt '-nologo' '-manifest' 'scripts/ffmpeg.manifest' "-outputresource:$stagedFfmpeg;#1"
             if ($LASTEXITCODE -ne 0) { throw "mt.exe failed with code $LASTEXITCODE" }
           }
+
+          $binDir = (Resolve-Path 'release_stage/bin_only').ProviderPath
+          $ffmpegFull = (Resolve-Path $stagedFfmpeg).ProviderPath
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+          Add-Content -Path $env:GITHUB_ENV -Value "LLM_CLIPPER_FFMPEG=$ffmpegFull"
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked -p clipper-mcp -p clipper-daemon
+
+      - name: Run MCP stdio compliance test
+        run: node tests/mcp_stdio.mjs
+
+      - name: Stage and package release archives
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path release_stage/plugin/bin, release_stage/plugin/dist, release_stage/plugin/scripts -Force | Out-Null
 
           Copy-Item -LiteralPath 'target/release/clipper-mcp.exe' -Destination 'release_stage/bin_only/clipper-mcp.exe' -Force
           Copy-Item -LiteralPath 'target/release/clipper-daemon.exe' -Destination 'release_stage/bin_only/clipper-daemon.exe' -Force
