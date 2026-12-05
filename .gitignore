@@ -1,0 +1,5 @@
+/.codex_task.tmp.md
+/target/
+/ui/node_modules/
+/ui/dist-overlay/
+/crates/clipper-daemon/gen/

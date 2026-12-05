@@ -1,0 +1,9 @@
+[package]
+name = "clipper-mcp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64 = "0.22"
+clipper-core.workspace = true
+serde_json.workspace = true

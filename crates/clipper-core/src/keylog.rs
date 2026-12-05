@@ -1,0 +1,896 @@
+use crate::atomic_json;
+use serde::{Deserialize, Serialize};
+use std::{fs, io, path::Path};
+
+const TEXT_GAP_MS: u64 = 1200;
+const KEY_REPEAT_GAP_MS: u64 = 1000;
+const WHEEL_COALESCE_MS: u64 = 600;
+const TRANSIENT_CHORD_MS: u64 = 220;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyAction {
+    #[default]
+    Down,
+    Up,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyEventKind {
+    Text,
+    Key,
+    Shortcut,
+    MouseClick,
+    MouseWheel,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct KeyEvent {
+    pub t_ms: u64,
+    pub kind: KeyEventKind,
+    pub label: String,
+    pub text: Option<String>,
+    pub modifiers: Vec<String>,
+    #[serde(default)]
+    pub action: KeyAction,
+    #[serde(default)]
+    pub pressed_keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x_norm: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y_norm: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside_region: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_delta: Option<i16>,
+}
+
+impl Default for KeyEventKind {
+    fn default() -> Self {
+        Self::Key
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CoordinateSystem {
+    pub kind: String,
+    pub origin: String,
+    pub units: String,
+    pub outside_region_allowed: bool,
+    pub description: String,
+}
+
+impl Default for CoordinateSystem {
+    fn default() -> Self {
+        Self {
+            kind: "relative_to_recording_region".into(),
+            origin: "top_left_of_recording_region".into(),
+            units: "encoded_video_pixels_and_normalized_ratio".into(),
+            outside_region_allowed: true,
+            description: "Mouse x and y are signed coordinates relative to the top-left (0, 0) of the recorded video region (NOT absolute screen coordinates). Negative x/y or values >= video_width/video_height indicate clicks outside the recorded region (inside_region: false). x_norm and y_norm are signed ratios (x / video_width, y / video_height).".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct KeystrokeLog {
+    pub clip_id: String,
+    pub started_at_ms: u64,
+    #[serde(default)]
+    pub capture_keyboard: bool,
+    #[serde(default)]
+    pub capture_mouse: bool,
+    #[serde(default)]
+    pub video_width: u32,
+    #[serde(default)]
+    pub video_height: u32,
+    #[serde(default)]
+    pub coordinate_system: CoordinateSystem,
+    pub events: Vec<KeyEvent>,
+    pub summary_lines: Vec<String>,
+}
+
+pub fn format_timestamp_ms(t_ms: u64) -> String {
+    let tenths_total = t_ms / 100;
+    let tenths = tenths_total % 10;
+    let secs_total = tenths_total / 10;
+    let secs = secs_total % 60;
+    let mins = secs_total / 60;
+    format!("{mins:02}:{secs:02}.{tenths}")
+}
+
+fn format_location(ev: &KeyEvent) -> String {
+    match (ev.x, ev.y, ev.inside_region) {
+        (Some(x), Some(y), Some(false)) => format!("({x}, {y}) [框外]"),
+        (Some(x), Some(y), _) => format!("({x}, {y})"),
+        (_, _, Some(false)) => "(框外)".into(),
+        _ => "(未知坐标)".into(),
+    }
+}
+
+pub fn summarize_events(events: &[KeyEvent]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut text_start: Option<u64> = None;
+    let mut text_last: u64 = 0;
+    let mut text_buf = String::new();
+
+    let mut key_start: Option<u64> = None;
+    let mut key_last: u64 = 0;
+    let mut key_label = String::new();
+    let mut key_count: usize = 0;
+
+    let mut wheel_start: Option<u64> = None;
+    let mut wheel_last: u64 = 0;
+    let mut wheel_label = String::new();
+    let mut wheel_loc = String::new();
+    let mut wheel_count: usize = 0;
+
+    let flush_text = |lines: &mut Vec<String>, start: &mut Option<u64>, buf: &mut String| {
+        if let Some(t) = start.take() {
+            let escaped = buf.replace('"', "\\\"");
+            lines.push(format!("[{}] 输入: \"{escaped}\"", format_timestamp_ms(t)));
+            buf.clear();
+        }
+    };
+
+    let flush_key = |lines: &mut Vec<String>,
+                     start: &mut Option<u64>,
+                     label: &mut String,
+                     count: &mut usize| {
+        if let Some(t) = start.take() {
+            if *count > 1 {
+                lines.push(format!(
+                    "[{}] 按键: {} ×{}",
+                    format_timestamp_ms(t),
+                    label,
+                    *count
+                ));
+            } else {
+                lines.push(format!("[{}] 按键: {}", format_timestamp_ms(t), label));
+            }
+            label.clear();
+            *count = 0;
+        }
+    };
+
+    let flush_wheel = |lines: &mut Vec<String>,
+                       start: &mut Option<u64>,
+                       label: &mut String,
+                       loc: &mut String,
+                       count: &mut usize| {
+        if let Some(t) = start.take() {
+            if *count > 1 {
+                lines.push(format!(
+                    "[{}] 滚轮: {} ×{} @ {}",
+                    format_timestamp_ms(t),
+                    label,
+                    *count,
+                    loc
+                ));
+            } else {
+                lines.push(format!(
+                    "[{}] 滚轮: {} @ {}",
+                    format_timestamp_ms(t),
+                    label,
+                    loc
+                ));
+            }
+            label.clear();
+            loc.clear();
+            *count = 0;
+        }
+    };
+
+    for event in events {
+        if event.action == KeyAction::Up {
+            continue;
+        }
+        match event.kind {
+            KeyEventKind::Text => {
+                flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+                flush_wheel(
+                    &mut lines,
+                    &mut wheel_start,
+                    &mut wheel_label,
+                    &mut wheel_loc,
+                    &mut wheel_count,
+                );
+                let chunk = event.text.as_deref().unwrap_or(&event.label);
+                if text_start.is_some() && event.t_ms.saturating_sub(text_last) > TEXT_GAP_MS {
+                    flush_text(&mut lines, &mut text_start, &mut text_buf);
+                }
+                if text_start.is_none() {
+                    text_start = Some(event.t_ms);
+                }
+                text_last = event.t_ms;
+                text_buf.push_str(chunk);
+            }
+            KeyEventKind::Key => {
+                flush_text(&mut lines, &mut text_start, &mut text_buf);
+                flush_wheel(
+                    &mut lines,
+                    &mut wheel_start,
+                    &mut wheel_label,
+                    &mut wheel_loc,
+                    &mut wheel_count,
+                );
+                if key_start.is_some()
+                    && (key_label != event.label
+                        || event.t_ms.saturating_sub(key_last) > KEY_REPEAT_GAP_MS)
+                {
+                    flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+                }
+                if key_start.is_none() {
+                    key_start = Some(event.t_ms);
+                    key_label = event.label.clone();
+                    key_count = 1;
+                } else {
+                    key_count += 1;
+                }
+                key_last = event.t_ms;
+            }
+            KeyEventKind::Shortcut => {
+                flush_text(&mut lines, &mut text_start, &mut text_buf);
+                flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+                flush_wheel(
+                    &mut lines,
+                    &mut wheel_start,
+                    &mut wheel_label,
+                    &mut wheel_loc,
+                    &mut wheel_count,
+                );
+                lines.push(format!(
+                    "[{}] 组合键: {}",
+                    format_timestamp_ms(event.t_ms),
+                    event.label
+                ));
+            }
+            KeyEventKind::MouseClick => {
+                flush_text(&mut lines, &mut text_start, &mut text_buf);
+                flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+                flush_wheel(
+                    &mut lines,
+                    &mut wheel_start,
+                    &mut wheel_label,
+                    &mut wheel_loc,
+                    &mut wheel_count,
+                );
+                lines.push(format!(
+                    "[{}] 鼠标: {} @ {}",
+                    format_timestamp_ms(event.t_ms),
+                    event.label,
+                    format_location(event)
+                ));
+            }
+            KeyEventKind::MouseWheel => {
+                flush_text(&mut lines, &mut text_start, &mut text_buf);
+                flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+                if wheel_start.is_some()
+                    && (wheel_label != event.label
+                        || event.t_ms.saturating_sub(wheel_last) > WHEEL_COALESCE_MS)
+                {
+                    flush_wheel(
+                        &mut lines,
+                        &mut wheel_start,
+                        &mut wheel_label,
+                        &mut wheel_loc,
+                        &mut wheel_count,
+                    );
+                }
+                if wheel_start.is_none() {
+                    wheel_start = Some(event.t_ms);
+                    wheel_label = event.label.clone();
+                    wheel_loc = format_location(event);
+                    wheel_count = 1;
+                } else {
+                    wheel_count += 1;
+                }
+                wheel_last = event.t_ms;
+            }
+        }
+    }
+
+    flush_text(&mut lines, &mut text_start, &mut text_buf);
+    flush_key(&mut lines, &mut key_start, &mut key_label, &mut key_count);
+    flush_wheel(
+        &mut lines,
+        &mut wheel_start,
+        &mut wheel_label,
+        &mut wheel_loc,
+        &mut wheel_count,
+    );
+    lines
+}
+
+pub fn format_summary_text(log: &KeystrokeLog) -> String {
+    if log.summary_lines.is_empty() {
+        summarize_events(&log.events).join("\n")
+    } else {
+        log.summary_lines.join("\n")
+    }
+}
+
+pub fn save_keylog(log: &KeystrokeLog, path: &Path) -> io::Result<()> {
+    atomic_json(log, path)
+}
+
+pub fn load_keylog(path: &Path) -> io::Result<KeystrokeLog> {
+    let file = fs::File::open(path)?;
+    Ok(serde_json::from_reader(file)?)
+}
+
+pub fn load_summary_bounded(path: &Path, max_lines: usize, max_bytes: usize) -> Option<String> {
+    let log = load_keylog(path).ok()?;
+    let all = if log.summary_lines.is_empty() {
+        summarize_events(&log.events)
+    } else {
+        log.summary_lines
+    };
+    if all.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let total = all.len();
+    let mut shown = 0usize;
+    for line in all.into_iter().take(max_lines) {
+        let extra = if out.is_empty() { 0 } else { 1 } + line.len();
+        if out.len() + extra > max_bytes {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&line);
+        shown += 1;
+    }
+    if shown < total {
+        let tail = format!("\n... (共 {total} 条交互记录，已截断显示前 {shown} 条)");
+        if out.len() + tail.len() <= max_bytes + 96 {
+            out.push_str(&tail);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn ass_time(t_ms: u64) -> String {
+    let cs_total = t_ms / 10;
+    let cs = cs_total % 100;
+    let secs_total = cs_total / 100;
+    let secs = secs_total % 60;
+    let mins_total = secs_total / 60;
+    let mins = mins_total % 60;
+    let hours = mins_total / 60;
+    format!("{hours}:{mins:02}:{secs:02}.{cs:02}")
+}
+
+fn escape_ass_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            '\r' | '\n' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn approx_kbd_width(text: &str) -> i32 {
+    text.chars()
+        .map(|ch| if ch.is_ascii() { 13 } else { 21 })
+        .sum()
+}
+
+fn ass_rounded_rect_path(w: i32, h: i32, r: i32) -> String {
+    let r = r.min(w / 2).min(h / 2).max(1);
+    let c = (r * 55) / 100;
+    format!(
+        "m {r} 0 l {wr} 0 b {wrc} 0 {w} {rc} {w} {r} l {w} {hr} b {w} {hrc} {wrc} {h} {wr} {h} l {r} {h} b {rc} {h} 0 {hrc} 0 {hr} l 0 {r} b 0 {rc} {rc} 0 {r} 0",
+        wr = w - r,
+        hr = h - r,
+        wrc = w - r + c,
+        hrc = h - r + c,
+        rc = r - c
+    )
+}
+
+fn ass_circle_path(d: i32) -> String {
+    let r = d / 2;
+    let c = (r * 55) / 100;
+    format!(
+        "m {r} 0 b {rc} 0 {d} {rc2} {d} {r} b {d} {rc} {rc} {d} {r} {d} b {rc2} {d} 0 {rc} 0 {r} b 0 {rc2} {rc2} 0 {r} 0",
+        rc = r + c,
+        rc2 = r - c
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn append_rounded_box(
+    out: &mut String,
+    layer: u8,
+    start: &str,
+    end: &str,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    r: i32,
+    fill_bgr: &str,
+    border_bgr: &str,
+    border_px: &str,
+) {
+    let shape = ass_rounded_rect_path(w, h, r);
+    out.push_str(&format!(
+        "Dialogue: {layer},{start},{end},Vector,,0,0,0,,{{\\an7\\pos({x},{y})\\1c{fill_bgr}\\3c{border_bgr}\\bord{border_px}\\shad0\\p1}}{shape}{{\\p0}}\n"
+    ));
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeyInterval {
+    start_ms: u64,
+    end_ms: u64,
+    keys: Vec<String>,
+}
+
+fn merge_adjacent_intervals(intervals: Vec<KeyInterval>) -> Vec<KeyInterval> {
+    let mut merged: Vec<KeyInterval> = Vec::with_capacity(intervals.len());
+    for item in intervals {
+        if item.end_ms <= item.start_ms {
+            continue;
+        }
+        if let Some(last) = merged.last_mut() {
+            if last.keys == item.keys && last.end_ms == item.start_ms {
+                last.end_ms = item.end_ms;
+                continue;
+            }
+        }
+        merged.push(item);
+    }
+    merged
+}
+
+fn is_strict_subset(sub: &[String], sup: &[String]) -> bool {
+    sub.len() < sup.len() && sub.iter().all(|k| sup.contains(k))
+}
+
+fn is_wheel_label(label: &str) -> bool {
+    matches!(label, "Wheel ↑" | "Wheel ↓")
+}
+
+fn build_state_tracked_intervals(
+    events: &[KeyEvent],
+    total_ms: u64,
+    min_flash_ms: u64,
+) -> Vec<KeyInterval> {
+    let mut raw: Vec<KeyInterval> = Vec::new();
+    let mut cur_t = 0u64;
+    let mut cur_keys: Vec<String> = Vec::new();
+    let mut pending_wheel_until: Option<u64> = None;
+    let mut held_after_wheel: Vec<String> = Vec::new();
+
+    for ev in events {
+        let t = ev.t_ms.min(total_ms);
+        if let Some(w_end) = pending_wheel_until {
+            if t > w_end {
+                if w_end > cur_t {
+                    raw.push(KeyInterval {
+                        start_ms: cur_t,
+                        end_ms: w_end,
+                        keys: cur_keys.clone(),
+                    });
+                }
+                cur_t = w_end;
+                cur_keys = std::mem::take(&mut held_after_wheel);
+            }
+        }
+        if ev.pressed_keys != cur_keys {
+            if t > cur_t {
+                raw.push(KeyInterval {
+                    start_ms: cur_t,
+                    end_ms: t,
+                    keys: cur_keys.clone(),
+                });
+                cur_t = t;
+            }
+            cur_keys = ev.pressed_keys.clone();
+        } else if ev.kind == KeyEventKind::MouseWheel {
+            // Same wheel state re-triggered: refresh hold timer cleanly
+            cur_keys = ev.pressed_keys.clone();
+        }
+        if ev.kind == KeyEventKind::MouseWheel {
+            pending_wheel_until = Some(t.saturating_add(min_flash_ms).min(total_ms));
+            held_after_wheel = ev
+                .pressed_keys
+                .iter()
+                .filter(|k| !is_wheel_label(k))
+                .cloned()
+                .collect();
+        } else {
+            pending_wheel_until = None;
+            held_after_wheel.clear();
+        }
+    }
+    if let Some(w_end) = pending_wheel_until {
+        if w_end > cur_t {
+            raw.push(KeyInterval {
+                start_ms: cur_t,
+                end_ms: w_end,
+                keys: cur_keys,
+            });
+            cur_t = w_end;
+            cur_keys = held_after_wheel;
+        }
+    }
+    if total_ms > cur_t {
+        raw.push(KeyInterval {
+            start_ms: cur_t,
+            end_ms: total_ms,
+            keys: cur_keys,
+        });
+    }
+    let mut intervals = merge_adjacent_intervals(raw);
+
+    // Absorb transient chord lift-off flickers (< 220ms strict non-empty subsets before shrinking further/empty)
+    loop {
+        let mut changed = false;
+        let mut i = 0;
+        while i + 1 < intervals.len() {
+            let cur = &intervals[i];
+            let next = &intervals[i + 1];
+            let next_dur = next.end_ms.saturating_sub(next.start_ms);
+            let shrinks_after = intervals
+                .get(i + 2)
+                .is_none_or(|after| is_strict_subset(&after.keys, &next.keys));
+            if !cur.keys.is_empty()
+                && !next.keys.is_empty()
+                && is_strict_subset(&next.keys, &cur.keys)
+                && next_dur < TRANSIENT_CHORD_MS
+                && shrinks_after
+            {
+                intervals[i].end_ms = next.end_ms;
+                intervals.remove(i + 1);
+                changed = true;
+                continue;
+            }
+            i += 1;
+        }
+        intervals = merge_adjacent_intervals(intervals);
+        if !changed {
+            break;
+        }
+    }
+
+    // Apply minimum frame visibility floor when returning to idle so fast taps remain visible
+    for i in 0..intervals.len() {
+        if intervals[i].keys.is_empty() {
+            continue;
+        }
+        let dur = intervals[i].end_ms.saturating_sub(intervals[i].start_ms);
+        if dur < min_flash_ms {
+            if let Some(next_empty_end) = intervals
+                .get(i + 1)
+                .filter(|next| next.keys.is_empty())
+                .map(|next| next.end_ms)
+            {
+                let target_end = intervals[i].start_ms.saturating_add(min_flash_ms).min(next_empty_end);
+                intervals[i].end_ms = target_end;
+                intervals[i + 1].start_ms = target_end;
+            }
+        }
+    }
+
+    merge_adjacent_intervals(intervals)
+}
+
+fn legacy_event_keys(ev: &KeyEvent) -> Vec<String> {
+    let parts: Vec<String> = ev
+        .label
+        .split('+')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if s.len() == 1 && s.is_ascii() {
+                s.to_ascii_uppercase()
+            } else {
+                s.to_string()
+            }
+        })
+        .collect();
+    if parts.is_empty() && !ev.label.is_empty() {
+        vec![ev.label.clone()]
+    } else {
+        parts
+    }
+}
+
+fn build_legacy_intervals(
+    events: &[KeyEvent],
+    total_ms: u64,
+    min_flash_ms: u64,
+) -> Vec<KeyInterval> {
+    let mut intervals: Vec<KeyInterval> = Vec::new();
+    let mut cursor = 0u64;
+
+    for (idx, ev) in events.iter().enumerate() {
+        let keys = legacy_event_keys(ev);
+        if keys.is_empty() {
+            continue;
+        }
+        let start = ev.t_ms.min(total_ms.saturating_sub(50)).max(cursor);
+        let next_t = events
+            .get(idx + 1)
+            .map_or(total_ms, |next| next.t_ms.min(total_ms));
+        let end = start.saturating_add(min_flash_ms).min(next_t).min(total_ms);
+        if start > cursor {
+            intervals.push(KeyInterval {
+                start_ms: cursor,
+                end_ms: start,
+                keys: Vec::new(),
+            });
+        }
+        if end > start {
+            intervals.push(KeyInterval {
+                start_ms: start,
+                end_ms: end,
+                keys,
+            });
+            cursor = end;
+        }
+    }
+    if cursor < total_ms {
+        intervals.push(KeyInterval {
+            start_ms: cursor,
+            end_ms: total_ms,
+            keys: Vec::new(),
+        });
+    }
+    if intervals.is_empty() {
+        intervals.push(KeyInterval {
+            start_ms: 0,
+            end_ms: total_ms,
+            keys: Vec::new(),
+        });
+    }
+    intervals
+}
+
+enum KeycapVariant {
+    Modifier,
+    MouseAccent,
+    MouseWarn,
+    Normal,
+}
+
+fn keycap_variant(label: &str) -> KeycapVariant {
+    match label {
+        "Ctrl" | "Shift" | "Alt" | "Win" => KeycapVariant::Modifier,
+        "LMB" | "MMB" | "Wheel ↑" | "Wheel ↓" => KeycapVariant::MouseAccent,
+        "RMB" => KeycapVariant::MouseWarn,
+        _ => KeycapVariant::Normal,
+    }
+}
+
+fn keycap_colors(variant: KeycapVariant) -> (&'static str, &'static str, &'static str) {
+    match variant {
+        KeycapVariant::Modifier => ("&H463F3F&", "&H2A2727&", "&HAAA1A1&"),
+        KeycapVariant::MouseAccent => ("&H2B3B30&", "&H1D2620&", "&H80DE4A&"),
+        KeycapVariant::MouseWarn => ("&H2E3845&", "&H1D252E&", "&H24BFFB&"),
+        KeycapVariant::Normal => ("&H2A2727&", "&H1B1818&", "&H5B5252&"),
+    }
+}
+
+fn click_ripple_color(label: &str) -> &'static str {
+    if label.contains("RMB") {
+        "&H24BFFB&"
+    } else if label.contains("MMB") {
+        "&HF8BD38&"
+    } else {
+        "&H80DE4A&"
+    }
+}
+
+pub fn generate_banner_ass(
+    events: &[KeyEvent],
+    video_width: u32,
+    video_height: u32,
+    duration_ms: u64,
+    fps: u8,
+) -> String {
+    let total_ms = duration_ms.max(600);
+    let banner_h = crate::ffmpeg::KEYLOG_BANNER_HEIGHT as i32;
+    let play_w = video_width.max(320) as i32;
+    let banner_top = video_height as i32;
+    let play_h = banner_top + banner_h;
+    let cy = banner_top + banner_h / 2;
+
+    let frame_ms = 1000u64 / u64::from(fps.max(1));
+    let min_flash_ms = (frame_ms + 80).max(350);
+
+    let mut out = format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: {play_w}\nPlayResY: {play_h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n\
+         [V4+ Styles]\n\
+         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+         Style: UI,Microsoft YaHei UI,15,&H00A1A1AA,&H000000FF,&H0009090B,&H00000000,0,0,0,0,100,100,0,0,1,0,0,4,0,0,0,1\n\
+         Style: Kbd,Consolas,22,&H00FAFAFA,&H000000FF,&H001B1818,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\
+         Style: Vector,Arial,12,&H001B1818,&H000000FF,&H00463F3F,&H00000000,0,0,0,0,100,100,0,0,1,1,0,7,0,0,0,1\n\n\
+         [Events]\n\
+         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    );
+
+    // Render video-area click ripples for in-region mouse clicks
+    let dot_shape = ass_circle_path(8);
+    let ring1_shape = ass_circle_path(28);
+    let ring2_shape = ass_circle_path(48);
+    let ring3_shape = ass_circle_path(66);
+    for ev in events {
+        if ev.kind != KeyEventKind::MouseClick
+            || ev.action != KeyAction::Down
+            || ev.inside_region != Some(true)
+        {
+            continue;
+        }
+        let (Some(vx), Some(vy)) = (ev.x, ev.y) else {
+            continue;
+        };
+        if vx < 0 || vx >= play_w || vy < 0 || vy >= banner_top {
+            continue;
+        }
+        let color = click_ripple_color(&ev.label);
+        let t0 = ev.t_ms.min(total_ms);
+        let t1 = t0.saturating_add(180).min(total_ms);
+        let t2 = t0.saturating_add(380).min(total_ms);
+        let t3 = t0.saturating_add(560).min(total_ms);
+        if t1 > t0 {
+            let s = ass_time(t0);
+            let e = ass_time(t1);
+            out.push_str(&format!(
+                "Dialogue: 3,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{banner_top})\\pos({dx},{dy})\\1c{color}\\1a&H40&\\bord0\\shad0\\p1}}{dot_shape}{{\\p0}}\n",
+                dx = vx - 4,
+                dy = vy - 4
+            ));
+            out.push_str(&format!(
+                "Dialogue: 3,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{banner_top})\\pos({rx},{ry})\\1a&HFF&\\3c{color}\\3a&H10&\\bord3\\shad0\\p1}}{ring1_shape}{{\\p0}}\n",
+                rx = vx - 14,
+                ry = vy - 14
+            ));
+        }
+        if t2 > t1 {
+            let s = ass_time(t1);
+            let e = ass_time(t2);
+            out.push_str(&format!(
+                "Dialogue: 3,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{banner_top})\\pos({rx},{ry})\\1a&HFF&\\3c{color}\\3a&H50&\\bord2.5\\shad0\\p1}}{ring2_shape}{{\\p0}}\n",
+                rx = vx - 24,
+                ry = vy - 24
+            ));
+        }
+        if t3 > t2 {
+            let s = ass_time(t2);
+            let e = ass_time(t3);
+            out.push_str(&format!(
+                "Dialogue: 3,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{banner_top})\\pos({rx},{ry})\\1a&HFF&\\3c{color}\\3a&H98&\\bord2\\shad0\\p1}}{ring3_shape}{{\\p0}}\n",
+                rx = vx - 33,
+                ry = vy - 33
+            ));
+        }
+    }
+
+    let intervals = if events.is_empty() {
+        vec![KeyInterval {
+            start_ms: 0,
+            end_ms: total_ms,
+            keys: Vec::new(),
+        }]
+    } else if events
+        .iter()
+        .any(|ev| !ev.pressed_keys.is_empty() || ev.action == KeyAction::Up)
+    {
+        build_state_tracked_intervals(events, total_ms, min_flash_ms)
+    } else {
+        build_legacy_intervals(events, total_ms, min_flash_ms)
+    };
+
+    let content_left = 16;
+    let content_right = (play_w - 16).max(64);
+    let avail_w = content_right - content_left;
+
+    let cap_h = 44;
+    let cap_y = banner_top + 16;
+    let cap_r = 8;
+    let plus_w = 24;
+
+    for interval in intervals {
+        if interval.end_ms <= interval.start_ms || interval.keys.is_empty() {
+            continue;
+        }
+        let start = ass_time(interval.start_ms);
+        let end = ass_time(interval.end_ms);
+
+        let raw_widths: Vec<i32> = interval
+            .keys
+            .iter()
+            .map(|k| (approx_kbd_width(k) + 28).max(48))
+            .collect();
+
+        let mut fit_count = 0usize;
+        let mut group_w = 0i32;
+        for (idx, w) in raw_widths.iter().enumerate() {
+            let needed = if idx == 0 { *w } else { plus_w + *w };
+            if idx == 0 || group_w + needed <= avail_w {
+                group_w += needed;
+                fit_count += 1;
+            } else {
+                break;
+            }
+        }
+        if fit_count == 0 {
+            continue;
+        }
+
+        let clamped_group_w = group_w.min(avail_w);
+        let mut x = if group_w < avail_w {
+            content_left + (avail_w - clamped_group_w) / 2
+        } else {
+            content_left
+        };
+
+        for idx in 0..fit_count {
+            if idx > 0 {
+                let plus_cx = x + plus_w / 2;
+                out.push_str(&format!(
+                    "Dialogue: 2,{start},{end},UI,,0,0,0,,{{\\an5\\pos({plus_cx},{cy})\\fs18\\c&H7A7171&}}+\n"
+                ));
+                x += plus_w;
+            }
+            let key = &interval.keys[idx];
+            let cap_w = raw_widths[idx].min(avail_w);
+            let (lip_fill, body_fill, body_border) = keycap_colors(keycap_variant(key));
+
+            // Layer 0: tactile 3px bottom lip
+            append_rounded_box(
+                &mut out,
+                0,
+                &start,
+                &end,
+                x,
+                cap_y + 3,
+                cap_w,
+                cap_h,
+                cap_r,
+                lip_fill,
+                lip_fill,
+                "0",
+            );
+            // Layer 1: keycap body
+            append_rounded_box(
+                &mut out,
+                1,
+                &start,
+                &end,
+                x,
+                cap_y,
+                cap_w,
+                cap_h,
+                cap_r,
+                body_fill,
+                body_border,
+                "1.5",
+            );
+            // Layer 2: keycap label
+            let cap_cx = x + cap_w / 2;
+            let escaped = escape_ass_text(key);
+            out.push_str(&format!(
+                "Dialogue: 2,{start},{end},Kbd,,0,0,0,,{{\\an5\\pos({cap_cx},{cy})\\c&HFAFAFA&}}{escaped}\n"
+            ));
+            x += cap_w;
+        }
+    }
+
+    out
+}

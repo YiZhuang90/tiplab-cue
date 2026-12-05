@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "llm_clipper": {
+      "command": "${PLUGIN_ROOT}/bin/clipper-mcp",
+      "args": [],
+      "env": { "LLM_CLIPPER_APP_HTML": "${PLUGIN_ROOT}/dist/app.html" }
+    }
+  }
+}
