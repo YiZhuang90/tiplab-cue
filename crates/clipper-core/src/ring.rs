@@ -35,6 +35,8 @@ pub struct Clip {
     pub has_mouse_events: bool,
     #[serde(default)]
     pub mouse_event_count: usize,
+    #[serde(default)]
+    pub annotation_count: usize,
     pub saved_path: Option<PathBuf>,
     pub clipboard_seq: Option<u64>,
 }

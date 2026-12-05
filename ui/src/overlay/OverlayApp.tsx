@@ -1,10 +1,11 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Check, Circle, FolderDown, FolderOpen, Keyboard, Mic, MicOff, Mouse, Save, Square, X } from 'lucide-react';
+import { Check, Circle, FolderDown, FolderOpen, Keyboard, Mic, MicOff, Mouse, Pencil, Save, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { Annotator } from './Annotator';
 import { Button } from '../components/ui/button';
 import { Picker, Tip, Toggle } from '../components/ui/controls';
 import { presetLabel, t } from '../lib/i18n';
@@ -400,10 +401,11 @@ function Toast() {
     {hasActions && <Button variant="ghost" className="h-7 px-1.5" onClick={() => {
       void invoke('toast_copy_keys', { clipId: info.clip_id }).then(() => setCopiedKeys(true));
     }}>{copiedKeys ? <Check className="text-success" strokeWidth={1.75} /> : <CopyActionIcon strokeWidth={1.75} />}{copiedKeys ? copy.copied : (info.has_mouse_events ? copy.eventsBtn : copy.keysBtn)}</Button>}
+    <Button variant="ghost" className="h-7 px-1.5" onClick={() => { clearTimers(); void invoke('toast_annotate', { clipId: info.clip_id }); }}><Pencil strokeWidth={1.75} />{copy.annotateBtn}</Button>
     <Button variant="primary" className="h-7 px-2" onClick={() => { clearTimers(); void invoke('toast_save', { clipId: info.clip_id }); }}><FolderDown strokeWidth={1.75} />{copy.saveBtn}</Button>
     <Button variant="icon" className="size-7" aria-label={copy.close} onClick={() => { clearTimers(); void invoke('toast_dismiss'); }}><X strokeWidth={1.75} /></Button>
   </main>;
 }
 
 if (window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark');
-createRoot(document.getElementById('root')!).render(<Tooltip.Provider delayDuration={350}>{nativeWindow.label === 'hud' ? <Hud /> : nativeWindow.label === 'toast' ? <Toast /> : <Selection />}</Tooltip.Provider>);
+createRoot(document.getElementById('root')!).render(<Tooltip.Provider delayDuration={350}>{nativeWindow.label === 'hud' ? <Hud /> : nativeWindow.label === 'toast' ? <Toast /> : nativeWindow.label === 'annotator' ? <Annotator /> : <Selection />}</Tooltip.Provider>);

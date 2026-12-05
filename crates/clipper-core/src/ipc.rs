@@ -50,6 +50,7 @@ pub enum IpcRequest {
     TouchClipLease { clip_id: String },
     CopyClip { clip_id: String, mode: CopyMode },
     TriggerNativeSaveDialog { clip_id: String },
+    OpenAnnotator { clip_id: String },
     SetLanguage { language: Language },
     PurgeExpired,
 }

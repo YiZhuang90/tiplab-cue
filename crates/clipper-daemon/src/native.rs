@@ -110,7 +110,7 @@ pub fn hud_bounds(
 }
 
 pub fn toast_bounds(monitor: &Monitor, has_keystrokes: bool) -> Bounds {
-    let logical_w = if has_keystrokes { 428.0 } else { 352.0 };
+    let logical_w = if has_keystrokes { 512.0 } else { 436.0 };
     let width = (logical_w * monitor.scale_factor)
         .ceil()
         .min(f64::from(monitor.width) - 24.0)

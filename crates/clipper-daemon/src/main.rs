@@ -8,7 +8,10 @@ use clipper_core::{
     ffmpeg::{self, Device},
     geometry::{clamp_region_to_monitor, physical_region, Monitor, SelectionRect},
     ipc::{CopyMode, DaemonState, Endpoint, IpcRequest, IpcResponse, Status},
-    keylog::{format_summary_text, load_keylog},
+    keylog::{
+        format_summary_text, generate_annotations_ass, load_keylog, save_keylog,
+        summarize_annotations, Annotation, CoordinateSystem, KeystrokeLog,
+    },
     now_ms,
     ring::{companion_events_path, ring_path, save_clip_to_path, Clip, Ring},
 };
@@ -64,6 +67,17 @@ struct ToastContext {
     copied_with_events: bool,
     auto_copied: bool,
     language: Language,
+}
+
+#[derive(Clone, Serialize)]
+struct AnnotatorContext {
+    clip_id: String,
+    width: u32,
+    height: u32,
+    duration_ms: u64,
+    fps: u8,
+    language: Language,
+    annotations: Vec<Annotation>,
 }
 
 struct Session {
@@ -846,6 +860,215 @@ fn toast_save(
 }
 
 #[tauri::command]
+fn toast_annotate(
+    window: WebviewWindow,
+    shared: State<'_, Shared>,
+    clip_id: String,
+) -> Result<(), String> {
+    allow(&window, "toast")?;
+    shared.session.lock().unwrap().toast = None;
+    let app = window.app_handle().clone();
+    let _ = window.destroy();
+    open_annotator(&app, &clip_id)
+}
+
+fn open_annotator(app: &AppHandle, clip_id: &str) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let _ = shared.ring.touch_lease(clip_id).map_err(text)?;
+    let (monitor, _) = active_monitor(app)?;
+    let logical_w = (f64::from(monitor.width) / monitor.scale_factor * 0.88).clamp(520.0, 960.0);
+    let logical_h = (f64::from(monitor.height) / monitor.scale_factor * 0.88).clamp(400.0, 680.0);
+    let url = format!("overlay.html?mode=annotate&clip_id={clip_id}");
+    let handle = app.clone();
+    let (tx, rx) = mpsc::sync_channel::<Result<(), String>>(1);
+    app.run_on_main_thread(move || {
+        let res = (|| -> Result<(), String> {
+            if let Some(existing) = handle.get_webview_window("annotator") {
+                let _ = existing.destroy();
+            }
+            let window = WebviewWindowBuilder::new(&handle, "annotator", WebviewUrl::App(url.into()))
+                .title("Visual Cue")
+                .decorations(true)
+                .resizable(true)
+                .inner_size(logical_w, logical_h)
+                .min_inner_size(520.0, 400.0)
+                .center()
+                .visible(true)
+                .build()
+                .map_err(text)?;
+            let _ = window.set_focus();
+            Ok(())
+        })();
+        let _ = tx.send(res);
+    })
+    .map_err(text)?;
+    rx.recv().map_err(text)?
+}
+
+#[tauri::command]
+fn annotator_context(
+    window: WebviewWindow,
+    shared: State<'_, Shared>,
+    clip_id: String,
+) -> Result<AnnotatorContext, String> {
+    allow(&window, "annotator")?;
+    let clip = shared.ring.touch_lease(&clip_id).map_err(text)?;
+    let language = shared.session.lock().unwrap().settings.language;
+    Ok(AnnotatorContext {
+        clip_id: clip.clip_id,
+        width: clip.width,
+        height: clip.height,
+        duration_ms: clip.duration_ms,
+        fps: clip.fps,
+        language,
+        annotations: Vec::new(),
+    })
+}
+
+#[tauri::command]
+fn annotator_video(
+    window: WebviewWindow,
+    shared: State<'_, Shared>,
+    clip_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    allow(&window, "annotator")?;
+    let clip = shared.ring.touch_lease(&clip_id).map_err(text)?;
+    let bytes = fs::read(&clip.mp4_path).map_err(text)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn annotator_apply(
+    window: WebviewWindow,
+    shared: State<'_, Shared>,
+    clip_id: String,
+    annotations: Vec<Annotation>,
+) -> Result<(), String> {
+    allow(&window, "annotator")?;
+    if annotations.len() > 200 {
+        return Err("Too many annotations (max 200).".into());
+    }
+    let total_points: usize = annotations.iter().map(|a| a.points.len()).sum();
+    if total_points > 50_000 {
+        return Err("Annotation path data exceeds limit.".into());
+    }
+    let ring = shared.ring.clone();
+    let settings = shared.session.lock().unwrap().settings.clone();
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let mut clip = ring.touch_lease(&clip_id).map_err(text)?;
+        if annotations.is_empty() {
+            return Ok(());
+        }
+        let events_path = ring.path(&clip_id, "events.json");
+        let mut log = companion_events_path(&clip.mp4_path)
+            .and_then(|p| load_keylog(&p).ok())
+            .unwrap_or_else(|| KeystrokeLog {
+                clip_id: clip_id.clone(),
+                started_at_ms: clip.created_at_ms,
+                capture_keyboard: clip.has_keystrokes,
+                capture_mouse: clip.has_mouse_events,
+                video_width: clip.width,
+                video_height: clip.height,
+                coordinate_system: CoordinateSystem::default(),
+                events: Vec::new(),
+                summary_lines: Vec::new(),
+                annotations: Vec::new(),
+            });
+        let id_offset = log.annotations.len();
+        let mut normalized = annotations;
+        for (idx, ann) in normalized.iter_mut().enumerate() {
+            ann.id = id_offset + idx + 1;
+        }
+
+        let exe = ffmpeg::resolve().map_err(text)?;
+        let ass_path = ring.path(&clip_id, "ann.ass");
+        let ann_mp4 = ring.path(&clip_id, "ann.mp4");
+        let bak_mp4 = ring.path(&clip_id, "bak.mp4");
+        let _ = fs::remove_file(&ass_path);
+        let _ = fs::remove_file(&ann_mp4);
+        let _ = fs::remove_file(&bak_mp4);
+
+        let script = generate_annotations_ass(&normalized, clip.width, clip.height, clip.duration_ms);
+        fs::write(&ass_path, script).map_err(text)?;
+        let out_fps = clip.fps.max(10);
+        let crf = settings.encoding().crf;
+        let output = ffmpeg::command(&exe)
+            .args(ffmpeg::render_annotations_args(
+                &clip.mp4_path,
+                &ass_path,
+                crf,
+                out_fps,
+                &ann_mp4,
+            ))
+            .output()
+            .map_err(text)?;
+        let _ = fs::remove_file(&ass_path);
+        if !output.status.success() {
+            let _ = fs::remove_file(&ann_mp4);
+            return Err(format!(
+                "FFmpeg failed while burning annotations: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+
+        fs::rename(&clip.mp4_path, &bak_mp4).map_err(text)?;
+        if let Err(err) = fs::rename(&ann_mp4, &clip.mp4_path) {
+            let _ = fs::rename(&bak_mp4, &clip.mp4_path);
+            let _ = fs::remove_file(&ann_mp4);
+            return Err(err.to_string());
+        }
+        let _ = fs::remove_file(&bak_mp4);
+
+        let poster_out = ffmpeg::command(&exe)
+            .args(ffmpeg::poster_args(&clip.mp4_path, &clip.poster_path))
+            .output()
+            .map_err(text);
+        if let Ok(out) = poster_out {
+            if !out.status.success() {
+                eprintln!("poster refresh failed after annotation");
+            }
+        }
+
+        let ann_lines = summarize_annotations(&normalized);
+        log.annotations.extend(normalized);
+        log.summary_lines.extend(ann_lines);
+        save_keylog(&log, &events_path).map_err(text)?;
+
+        clip.fps = out_fps;
+        clip.size_bytes = fs::metadata(&clip.mp4_path).map_err(text)?.len();
+        clip.annotation_count = log.annotations.len();
+        if settings.auto_copy_clipboard {
+            let paths = clip_copy_paths(&clip);
+            if let Ok(seq) = native::clipboard_copy_files(&paths) {
+                clip.clipboard_seq = seq;
+            }
+        }
+        ring.update(&clip).map_err(text)?;
+
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = handle.get_webview_window("annotator") {
+                let _ = w.destroy();
+            }
+        });
+        if let Ok((monitor, _)) = active_monitor(&app) {
+            let _ = show_toast(&app, &monitor, &clip, settings.auto_copy_clipboard, settings.language);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(text)??;
+    Ok(())
+}
+
+#[tauri::command]
+fn annotator_close(window: WebviewWindow) -> Result<(), String> {
+    allow(&window, "annotator")?;
+    window.destroy().map_err(text)
+}
+
+#[tauri::command]
 fn toast_copy_keys(
     window: WebviewWindow,
     shared: State<'_, Shared>,
@@ -1049,6 +1272,10 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 save_dialog(app, &clip_id)?;
                 IpcResponse::Ok
             }
+            IpcRequest::OpenAnnotator { clip_id } => {
+                open_annotator(app, &clip_id).map_err(io::Error::other)?;
+                IpcResponse::Ok
+            }
             IpcRequest::SetLanguage { language } => {
                 let mut session = shared.session.lock().unwrap();
                 session.settings.language = language;
@@ -1213,8 +1440,13 @@ fn main() {
             toast_context,
             toast_ready,
             toast_save,
+            toast_annotate,
             toast_copy_keys,
-            toast_dismiss
+            toast_dismiss,
+            annotator_context,
+            annotator_video,
+            annotator_apply,
+            annotator_close
         ])
         .setup(setup)
         .build(tauri::generate_context!());

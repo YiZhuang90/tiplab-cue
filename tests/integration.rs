@@ -3,7 +3,9 @@ use clipper_core::{
     ffmpeg::{self, Capture, DisplaySession, Progress},
     geometry::{physical_region, scaled_size, Monitor, PhysicalRect, SelectionRect},
     ipc::{CopyMode, Endpoint, IpcRequest, IpcResponse},
-    keylog::{self, CoordinateSystem, KeyAction, KeyEvent, KeyEventKind, KeystrokeLog},
+    keylog::{
+        self, CoordinateSystem, KeyAction, KeyEvent, KeyEventKind, KeystrokeLog,
+    },
     now_ms,
     ring::{companion_events_path, save_clip_to_path, Clip, Ring, HARD_CAP, LEASE_MS},
 };
@@ -233,6 +235,7 @@ fn put(ring: &Ring, created: u64, expires: u64, clipboard_seq: Option<u64>) -> C
         keystroke_count: 0,
         has_mouse_events: false,
         mouse_event_count: 0,
+        annotation_count: 0,
         saved_path: None,
         clipboard_seq,
     };
@@ -540,6 +543,7 @@ fn keylog_summarizer_gc_and_companion_save() {
         coordinate_system: CoordinateSystem::default(),
         events,
         summary_lines: summary,
+        annotations: Vec::new(),
     };
     keylog::save_keylog(&log, &ring.path(&clip.clip_id, "events.json")).unwrap();
     let raw_events = fs::read_to_string(ring.path(&clip.clip_id, "events.json")).unwrap();
@@ -672,4 +676,104 @@ fn ass_banner_contains_shadcn_styles_and_extended_resolution() {
     // Transient 20ms Ctrl+Shift lift-off after Ctrl+Shift+P is absorbed into 0:00:03.40..0:00:03.92
     assert!(ass.contains("0:00:03.40,0:00:03.92,Kbd"));
     assert!(!ass.contains("0:00:03.90,0:00:03.92"));
+}
+
+#[test]
+fn annotations_ass_summary_and_ipc_roundtrip() {
+    use clipper_core::keylog::{
+        generate_annotations_ass, summarize_annotations, Annotation, AnnotationBbox,
+        AnnotationPoint, AnnotationTool,
+    };
+    let req = IpcRequest::OpenAnnotator {
+        clip_id: "clip-123".into(),
+    };
+    assert_eq!(
+        serde_json::from_str::<IpcRequest>(&serde_json::to_string(&req).unwrap()).unwrap(),
+        req
+    );
+    let annotations = vec![
+        Annotation {
+            id: 1,
+            tool: AnnotationTool::Laser,
+            color: "#ef4444".into(),
+            t_start_ms: 200,
+            t_end_ms: 1450,
+            points: vec![
+                AnnotationPoint {
+                    t_ms: 200,
+                    x: 100,
+                    y: 100,
+                    x_norm: 0.1563,
+                    y_norm: 0.2778,
+                },
+                AnnotationPoint {
+                    t_ms: 300,
+                    x: 180,
+                    y: 140,
+                    x_norm: 0.2813,
+                    y_norm: 0.3889,
+                },
+            ],
+            bbox: None,
+            note: None,
+        },
+        Annotation {
+            id: 2,
+            tool: AnnotationTool::Rect,
+            color: "#f59e0b".into(),
+            t_start_ms: 400,
+            t_end_ms: 2400,
+            points: vec![],
+            bbox: Some(AnnotationBbox {
+                x: 240,
+                y: 80,
+                width: 180,
+                height: 110,
+                x_norm: 0.375,
+                y_norm: 0.2222,
+                w_norm: 0.2813,
+                h_norm: 0.3056,
+            }),
+            note: Some("alignment shift".into()),
+        },
+        Annotation {
+            id: 3,
+            tool: AnnotationTool::Arrow,
+            color: "#38bdf8".into(),
+            t_start_ms: 600,
+            t_end_ms: 2600,
+            points: vec![
+                AnnotationPoint {
+                    t_ms: 600,
+                    x: 80,
+                    y: 260,
+                    x_norm: 0.125,
+                    y_norm: 0.7222,
+                },
+                AnnotationPoint {
+                    t_ms: 600,
+                    x: 230,
+                    y: 150,
+                    x_norm: 0.3594,
+                    y_norm: 0.4167,
+                },
+            ],
+            bbox: None,
+            note: None,
+        },
+    ];
+    let summary = summarize_annotations(&annotations);
+    assert_eq!(summary.len(), 3);
+    assert!(summary[0].contains("标注 #1 (laser)"));
+    assert!(summary[1].contains("标注 #2 (box): (240, 80) 180×110 | alignment shift"));
+    assert!(summary[2].contains("标注 #3 (arrow)"));
+
+    let ass = generate_annotations_ass(&annotations, 640, 360, 3000);
+    assert!(ass.contains("PlayResX: 640"));
+    assert!(ass.contains("PlayResY: 360"));
+    assert!(ass.contains("&H4444EF&"));
+    assert!(ass.contains("&H0B9EF5&"));
+    assert!(ass.contains("&HF8BD38&"));
+    assert!(ass.contains("}#2\n"));
+    assert!(ass.contains("}#3\n"));
 }

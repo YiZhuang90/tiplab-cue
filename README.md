@@ -29,9 +29,10 @@ Traditional screen recorders are built for *human entertainment* (30–60 fps, m
 | **Crash-Resilient `.part.mkv` → Faststart `.mp4`** | Killing FFmpeg abruptly corrupts raw MP4 headers (`moov` atom missing). | Records to resilient Matroska (`.part.mkv`) first, then remuxes/burns overlays into `+faststart` `.mp4` + `320px` poster `.jpg` in milliseconds, guarded by Windows Job Objects / Unix `PR_SET_PDEATHSIG`. |
 | **Private Lease-Based Ring Cache (`%LOCALAPPDATA%`)** | Frequent debugging recordings pile up garbage files on Desktop/Videos. | Clips default to a private `0700` ring cache (`%LOCALAPPDATA%\llm-clipper\ring` on Windows) with lease-based GC (30-min access lease, protecting newest clip & active clipboard clip). Persistent disk saves happen **only** via the explicit native Save As dialog or **Save copy** toggle. |
 | **Dual-File Clipboard (`CF_HDROP`) + Chat Auto-Pairing Rule** | Manually hunting for recorded files breaks flow; additionally, chat UI paste handlers often strip `.json` attachments when pasting `[.mp4, .events.json]` together. | Places **both** `<id>.mp4` and `<id>.events.json` (when keyboard/mouse enabled) onto Windows `CF_HDROP` clipboard. Even when Antigravity's chat box accepts only `<uuid>.mp4` on `Ctrl+V`, the bundled `rules/AGENTS.md` + `SKILL.md` automatically instruct the agent to read the paired `ring\<uuid>.events.json` alongside the video. |
-| **10s Auto-Fading Save Toast** | Finishing a clip shouldn't dump an aggressive modal over your work, yet you still want one-click export if a take is worth keeping. | Shows a compact corner toast for 5s, fades smoothly over the next 5s (hover pauses & resets), offering **Save As…**, quick text timeline **Events/Keys** copy, and dismiss. |
+| **10s Auto-Fading Save Toast** | Finishing a clip shouldn't dump an aggressive modal over your work, yet you still want one-click export if a take is worth keeping. | Shows a compact corner toast for 5s, fades smoothly over the next 5s (hover pauses & resets), offering **Save As…**, **Annotate**, quick text timeline **Events/Keys** copy, and dismiss. |
+| **Post-Record Variable-Speed Review & Laser/Shape Annotator** | Live telestration steals your cursor while interacting with the app, and rapid transient UI glitches are hard to point at in real time. | Clicking **Annotate** on the toast or MCP App opens a dedicated review window with `0.25x / 0.5x / 1x / 2x` speed, `Space` play/pause, `-1f / +1f` frame stepping, fading laser pen (`1250ms`), freeze-frame numbered `#id` **Box** / **Arrow** tools, undo/clear, and one-click FFmpeg ASS burn-in that updates `.mp4`, `.events.json`, and dual-file clipboard. |
 | **Native MCP Server + Auto-Start Daemon + MCP App Sidecar** | Requires zero manual daemon startup after IDE restarts while preserving user physical consent. | `clipper-mcp` (pure Rust stdio MCP) non-blockingly starts `clipper-daemon` on `initialize`, exposes `get_latest_clip`, `wake_clipper_overlay`, and an interactive `< 1 MiB` single-file `shadcn/ui` side pane (`open_clipper`). MCP can wake the overlay, **never** silently record without user click/Enter. |
-| **EN / ZH Language Switcher (Default English)** | Teams and workflows vary between English and Chinese UI preferences. | Persistent `EN` / `中` toggle in both the selection overlay toolbar and MCP App header, synced live across HUD and toast. |
+| **EN / ZH Language Switcher (Default English)** | Teams and workflows vary between English and Chinese UI preferences. | Persistent `EN` / `中` toggle across the selection overlay, annotator, and MCP App header, synced live with HUD and toast. |
 
 ---
 
@@ -120,7 +121,7 @@ visual-cue/
 ├── crates/
 │   ├── clipper-core/           # Settings/i18n, DPI region math, FFmpeg commands, key/mouse timeline & ASS generator, lease ring, NamedPipe/UDS IPC
 │   ├── clipper-daemon/         # Tauri v2 tray daemon: global hotkey, selection overlay, live HUD, toast, WH_KEYBOARD_LL/WH_MOUSE_LL, CF_HDROP
-│   └── clipper-mcp/            # Pure Rust stdio MCP server serving 9 tools + single-file MCP App UI
+│   └── clipper-mcp/            # Pure Rust stdio MCP server serving 10 tools + single-file MCP App UI
 ├── ui/                         # Single Vite + React 19 + Tailwind v4 + shadcn/ui project (overlay.html + single-file dist/app.html)
 ├── plugin.json                 # Antigravity plugin manifest
 ├── mcp_config.json             # MCP server definition
@@ -183,15 +184,14 @@ npm run build
 cd ..
 cargo test --workspace
 
-# MCP stdio JSON-RPC compliance test (offline read-only, expiry, override, 9 tools)
+# MCP stdio JSON-RPC compliance test (offline read-only, expiry, override, 10 tools)
 node tests/mcp_stdio.mjs
 ```
 
 ---
 
-## Roadmap (Phase 2)
+## Roadmap
 
-- **Post-Record Review & Variable-Speed Laser Annotator**: Add an **Annotate** button next to **Save As…** on the completion toast, opening a `0.25x / 0.5x / 1x / 2x` replay canvas with a fading laser pen and freeze-frame boxes/arrows that burn straight into the MP4 and append vector annotations to `.events.json`.
 - **Full macOS Parity**: `CGEventTap` keyboard/mouse capture + ScreenCaptureKit / `avfoundation` validation (Windows currently leads).
 - **Zero-Toolchain Prebuilt Releases**: GitHub Actions + release installer fetching signed binaries without requiring Rust/Node locally.
 

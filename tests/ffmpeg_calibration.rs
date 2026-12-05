@@ -1,6 +1,9 @@
 use clipper_core::{
     ffmpeg,
-    keylog::{generate_banner_ass, KeyAction, KeyEvent, KeyEventKind},
+    keylog::{
+        generate_annotations_ass, generate_banner_ass, Annotation, AnnotationBbox, AnnotationPoint,
+        AnnotationTool, KeyAction, KeyEvent, KeyEventKind,
+    },
 };
 use std::{ffi::OsString, fs, path::Path};
 
@@ -112,7 +115,7 @@ fn live_ffmpeg_magenta_border_and_one_pixel_target_survive_remux_and_poster() {
     assert!(moov < mdat, "moov must precede mdat for faststart");
 
     let mut decode = options(&["-hide_banner", "-loglevel", "error", "-i"]);
-    decode.push(mp4.into_os_string());
+    decode.push(mp4.as_os_str().into());
     decode.extend(options(&[
         "-frames:v",
         "1",
@@ -255,7 +258,7 @@ fn live_ffmpeg_keylog_banner_extends_height_and_renders_subtitles() {
     checked(&exe, ffmpeg::render_keylog_banner_args(&mkv, &ass, 28, &mp4));
 
     let mut decode = options(&["-hide_banner", "-loglevel", "error", "-i"]);
-    decode.push(mp4.into_os_string());
+    decode.push(mp4.as_os_str().into());
     decode.extend(options(&[
         "-frames:v",
         "1",
@@ -269,4 +272,55 @@ fn live_ffmpeg_keylog_banner_extends_height_and_renders_subtitles() {
     ]));
     let rgb = checked(&exe, decode);
     assert_eq!(rgb.len(), 640 * (360 + ffmpeg::KEYLOG_BANNER_HEIGHT as usize) * 3);
+
+    let ann_ass = tmp.path().join("ann.ass");
+    let ann_mp4 = tmp.path().join("ann.mp4");
+    let annotations = vec![
+        Annotation {
+            id: 1,
+            tool: AnnotationTool::Laser,
+            color: "#ef4444".into(),
+            t_start_ms: 200,
+            t_end_ms: 1450,
+            points: vec![
+                AnnotationPoint { t_ms: 200, x: 90, y: 120, x_norm: 0.14, y_norm: 0.28 },
+                AnnotationPoint { t_ms: 320, x: 220, y: 180, x_norm: 0.34, y_norm: 0.41 },
+            ],
+            bbox: None,
+            note: None,
+        },
+        Annotation {
+            id: 2,
+            tool: AnnotationTool::Rect,
+            color: "#22c55e".into(),
+            t_start_ms: 100,
+            t_end_ms: 2500,
+            points: vec![],
+            bbox: Some(AnnotationBbox {
+                x: 300, y: 90, width: 220, height: 140,
+                x_norm: 0.47, y_norm: 0.21, w_norm: 0.34, h_norm: 0.32,
+            }),
+            note: None,
+        },
+        Annotation {
+            id: 3,
+            tool: AnnotationTool::Arrow,
+            color: "#38bdf8".into(),
+            t_start_ms: 100,
+            t_end_ms: 2500,
+            points: vec![
+                AnnotationPoint { t_ms: 100, x: 140, y: 280, x_norm: 0.22, y_norm: 0.64 },
+                AnnotationPoint { t_ms: 100, x: 295, y: 170, x_norm: 0.46, y_norm: 0.39 },
+            ],
+            bbox: None,
+            note: None,
+        },
+    ];
+    let ann_h = 360 + ffmpeg::KEYLOG_BANNER_HEIGHT;
+    fs::write(&ann_ass, generate_annotations_ass(&annotations, 640, ann_h, 3000)).unwrap();
+    checked(&exe, ffmpeg::render_annotations_args(&mp4, &ann_ass, 28, 10, &ann_mp4));
+    let mut decode_ann = options(&["-hide_banner", "-loglevel", "error", "-i"]);
+    decode_ann.push(ann_mp4.into_os_string());
+    decode_ann.extend(options(&["-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]));
+    assert_eq!(checked(&exe, decode_ann).len(), 640 * (ann_h as usize) * 3);
 }

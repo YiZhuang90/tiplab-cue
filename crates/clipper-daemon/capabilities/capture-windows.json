@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capture-windows",
   "description": "Events used by the native selection window and recording controls",
-  "windows": ["overlay", "hud", "toast"],
+  "windows": ["overlay", "hud", "toast", "annotator"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

@@ -100,6 +100,7 @@ fn clip_summary(clip: &Clip) -> Value {
         "keystroke_count": clip.keystroke_count,
         "has_mouse_events": clip.has_mouse_events,
         "mouse_event_count": clip.mouse_event_count,
+        "annotation_count": clip.annotation_count,
         "expires_at_ms": clip.expires_at_ms
     });
     if let Some(events_path) = companion_events_path(&clip.mp4_path) {
@@ -278,9 +279,16 @@ fn tools() -> Vec<Value> {
             app.clone(),
         ),
         tool(
+            "app_open_annotator",
+            "Open the post-record variable-speed review and laser annotator window.",
+            id,
+            &["clip_id"],
+            app.clone(),
+        ),
+        tool(
             "app_save_clip_dialog",
             "打开原生另存为对话框。",
-            id,
+            json!({"clip_id":{"type":"string"}}),
             &["clip_id"],
             app.clone(),
         ),
@@ -340,6 +348,13 @@ fn call_tool(params: &Value) -> Value {
                 ipc_result(call(IpcRequest::CopyClip { clip_id, mode }), "已复制。")
             }
             _ => failure("需要录屏编号与复制方式。"),
+        },
+        "app_open_annotator" => match id {
+            Some(clip_id) => ipc_result(
+                call(IpcRequest::OpenAnnotator { clip_id }),
+                "Opened annotator window.",
+            ),
+            None => failure("clip_id is required."),
         },
         "app_save_clip_dialog" => match id {
             Some(clip_id) => ipc_result(

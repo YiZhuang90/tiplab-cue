@@ -206,6 +206,7 @@ impl Job {
                 coordinate_system: CoordinateSystem::default(),
                 events,
                 summary_lines,
+                annotations: Vec::new(),
             };
             if let Err(error) = save_keylog(&log, events_file) {
                 eprintln!("save events.json failed: {error}");
@@ -230,6 +231,7 @@ impl Job {
             keystroke_count,
             has_mouse_events,
             mouse_event_count,
+            annotation_count: 0,
             saved_path: None,
             clipboard_seq: None,
         }))

@@ -77,6 +77,49 @@ impl Default for CoordinateSystem {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AnnotationTool {
+    Laser,
+    Rect,
+    Arrow,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct AnnotationPoint {
+    pub t_ms: u64,
+    pub x: i32,
+    pub y: i32,
+    pub x_norm: f32,
+    pub y_norm: f32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct AnnotationBbox {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub x_norm: f32,
+    pub y_norm: f32,
+    pub w_norm: f32,
+    pub h_norm: f32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Annotation {
+    pub id: usize,
+    pub tool: AnnotationTool,
+    pub color: String,
+    pub t_start_ms: u64,
+    pub t_end_ms: u64,
+    pub points: Vec<AnnotationPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<AnnotationBbox>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct KeystrokeLog {
     pub clip_id: String,
@@ -93,6 +136,48 @@ pub struct KeystrokeLog {
     pub coordinate_system: CoordinateSystem,
     pub events: Vec<KeyEvent>,
     pub summary_lines: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+}
+
+pub fn summarize_annotations(annotations: &[Annotation]) -> Vec<String> {
+    annotations
+        .iter()
+        .map(|ann| {
+            let span = format!(
+                "[{}-{}]",
+                format_timestamp_ms(ann.t_start_ms),
+                format_timestamp_ms(ann.t_end_ms)
+            );
+            let tool = match ann.tool {
+                AnnotationTool::Laser => "laser",
+                AnnotationTool::Rect => "box",
+                AnnotationTool::Arrow => "arrow",
+            };
+            let geom = if let Some(b) = &ann.bbox {
+                format!("({}, {}) {}×{}", b.x, b.y, b.width, b.height)
+            } else if let (Some(first), Some(last)) = (ann.points.first(), ann.points.last()) {
+                format!(
+                    "({}, {}) -> ({}, {}) [{} pts]",
+                    first.x,
+                    first.y,
+                    last.x,
+                    last.y,
+                    ann.points.len()
+                )
+            } else {
+                "(empty)".into()
+            };
+            let note = ann
+                .note
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|n| format!(" | {n}"))
+                .unwrap_or_default();
+            format!("{span} 标注 #{} ({tool}): {geom}{note}", ann.id)
+        })
+        .collect()
 }
 
 pub fn format_timestamp_ms(t_ms: u64) -> String {
@@ -889,6 +974,305 @@ pub fn generate_banner_ass(
                 "Dialogue: 2,{start},{end},Kbd,,0,0,0,,{{\\an5\\pos({cap_cx},{cy})\\c&HFAFAFA&}}{escaped}\n"
             ));
             x += cap_w;
+        }
+    }
+
+    out
+}
+
+fn ass_color_from_hex(hex: &str) -> &'static str {
+    match hex.trim().to_ascii_lowercase().as_str() {
+        "#ef4444" => "&H4444EF&",
+        "#f59e0b" => "&H0B9EF5&",
+        "#22c55e" => "&H5EC522&",
+        "#38bdf8" => "&HF8BD38&",
+        _ => "&H4444EF&",
+    }
+}
+
+fn ass_line_quad_path(x1: f64, y1: f64, x2: f64, y2: f64, width: f64) -> Option<String> {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let len = dx.hypot(dy);
+    if len < 0.5 {
+        return None;
+    }
+    let hw = width * 0.5;
+    let nx = -dy / len * hw;
+    let ny = dx / len * hw;
+    Some(format!(
+        "m {} {} l {} {} l {} {} l {} {}",
+        (x1 + nx).round() as i32,
+        (y1 + ny).round() as i32,
+        (x2 + nx).round() as i32,
+        (y2 + ny).round() as i32,
+        (x2 - nx).round() as i32,
+        (y2 - ny).round() as i32,
+        (x1 - nx).round() as i32,
+        (y1 - ny).round() as i32
+    ))
+}
+
+fn append_vector_poly(
+    out: &mut String,
+    layer: u8,
+    start: &str,
+    end: &str,
+    clip_w: i32,
+    clip_h: i32,
+    fill_bgr: &str,
+    alpha_hex: &str,
+    border_opt: &str,
+    path: &str,
+) {
+    out.push_str(&format!(
+        "Dialogue: {layer},{start},{end},Vector,,0,0,0,,{{\\an7\\clip(0,0,{clip_w},{clip_h})\\pos(0,0)\\1c{fill_bgr}\\1a{alpha_hex}{border_opt}\\shad0\\p1}}{path}{{\\p0}}\n"
+    ));
+}
+
+fn append_id_badge(
+    out: &mut String,
+    start: &str,
+    end: &str,
+    id: usize,
+    x: i32,
+    y: i32,
+    fill_bgr: &str,
+    clip_w: i32,
+    clip_h: i32,
+) {
+    let bx = x.clamp(2, (clip_w - 28).max(2));
+    let by = y.clamp(2, (clip_h - 20).max(2));
+    let badge_w = if id >= 10 { 30 } else { 24 };
+    let badge_h = 18;
+    append_rounded_box(
+        out,
+        6,
+        start,
+        end,
+        bx,
+        by,
+        badge_w,
+        badge_h,
+        4,
+        fill_bgr,
+        "&H0B0909&",
+        "1",
+    );
+    let cx = bx + badge_w / 2;
+    let cy = by + badge_h / 2;
+    out.push_str(&format!(
+        "Dialogue: 7,{start},{end},UI,,0,0,0,,{{\\an5\\pos({cx},{cy})\\fs12\\b1\\c&HFAFAFA&}}#{id}\n"
+    ));
+}
+
+pub fn generate_annotations_ass(
+    annotations: &[Annotation],
+    video_width: u32,
+    video_height: u32,
+    duration_ms: u64,
+) -> String {
+    let total_ms = duration_ms.max(600);
+    let play_w = video_width.max(320) as i32;
+    let play_h = video_height.max(64) as i32;
+
+    let mut out = format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: {play_w}\nPlayResY: {play_h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n\
+         [V4+ Styles]\n\
+         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+         Style: UI,Microsoft YaHei UI,13,&H00FAFAFA,&H000000FF,&H0009090B,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n\
+         Style: Vector,Arial,12,&H004444EF,&H000000FF,&H0009090B,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n\
+         [Events]\n\
+         Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    );
+
+    let cap_glow_9 = ass_circle_path(9);
+    let cap_core_4 = ass_circle_path(4);
+
+    for ann in annotations {
+        let color = ass_color_from_hex(&ann.color);
+        match ann.tool {
+            AnnotationTool::Laser => {
+                if ann.points.is_empty() {
+                    continue;
+                }
+                let stages = [
+                    (0u64, 450u64, "&H90&", "&H10&", 9.0, 3.5),
+                    (450, 900, "&HB8&", "&H60&", 8.0, 3.0),
+                    (900, 1250, "&HD8&", "&HA8&", 5.5, 2.0),
+                ];
+                if ann.points.len() == 1 {
+                    let p = &ann.points[0];
+                    let seg_t = p.t_ms.max(ann.t_start_ms).min(total_ms);
+                    for (d0, d1, ga, ca, _, _) in stages {
+                        let s_ms = seg_t.saturating_add(d0).min(total_ms);
+                        let e_ms = seg_t.saturating_add(d1).min(total_ms);
+                        if e_ms <= s_ms {
+                            continue;
+                        }
+                        let s = ass_time(s_ms);
+                        let e = ass_time(e_ms);
+                        out.push_str(&format!(
+                            "Dialogue: 4,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{play_h})\\pos({gx},{gy})\\1c{color}\\1a{ga}\\bord0\\shad0\\p1}}{cap_glow_9}{{\\p0}}\n",
+                            gx = p.x - 4,
+                            gy = p.y - 4
+                        ));
+                        out.push_str(&format!(
+                            "Dialogue: 5,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{play_h})\\pos({cx},{cy})\\1c&HFAFAFA&\\1a{ca}\\bord0\\shad0\\p1}}{cap_core_4}{{\\p0}}\n",
+                            cx = p.x - 2,
+                            cy = p.y - 2
+                        ));
+                    }
+                    continue;
+                }
+                for pair in ann.points.windows(2) {
+                    let (p1, p2) = (&pair[0], &pair[1]);
+                    let seg_t = p1.t_ms.max(ann.t_start_ms).min(total_ms);
+                    for (d0, d1, ga, ca, gw, cw) in stages {
+                        let s_ms = seg_t.saturating_add(d0).min(total_ms);
+                        let e_ms = seg_t.saturating_add(d1).min(total_ms);
+                        if e_ms <= s_ms {
+                            continue;
+                        }
+                        let s = ass_time(s_ms);
+                        let e = ass_time(e_ms);
+                        if let Some(q_glow) =
+                            ass_line_quad_path(f64::from(p1.x), f64::from(p1.y), f64::from(p2.x), f64::from(p2.y), gw)
+                        {
+                            append_vector_poly(
+                                &mut out,
+                                4,
+                                &s,
+                                &e,
+                                play_w,
+                                play_h,
+                                color,
+                                ga,
+                                "\\bord0",
+                                &q_glow,
+                            );
+                        }
+                        if let Some(q_core) =
+                            ass_line_quad_path(f64::from(p1.x), f64::from(p1.y), f64::from(p2.x), f64::from(p2.y), cw)
+                        {
+                            append_vector_poly(
+                                &mut out,
+                                5,
+                                &s,
+                                &e,
+                                play_w,
+                                play_h,
+                                "&HFAFAFA&",
+                                ca,
+                                "\\bord0",
+                                &q_core,
+                            );
+                        }
+                        out.push_str(&format!(
+                            "Dialogue: 4,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{play_h})\\pos({gx},{gy})\\1c{color}\\1a{ga}\\bord0\\shad0\\p1}}{cap_glow_9}{{\\p0}}\n",
+                            gx = p1.x - 4,
+                            gy = p1.y - 4
+                        ));
+                    }
+                }
+            }
+            AnnotationTool::Rect => {
+                let (bx, by, bw, bh) = if let Some(b) = &ann.bbox {
+                    (b.x, b.y, b.width.max(12), b.height.max(12))
+                } else if let (Some(p0), Some(p1)) = (ann.points.first(), ann.points.last()) {
+                    let x = p0.x.min(p1.x);
+                    let y = p0.y.min(p1.y);
+                    (x, y, (p1.x - p0.x).abs().max(12), (p1.y - p0.y).abs().max(12))
+                } else {
+                    continue;
+                };
+                let t0 = ann.t_start_ms.min(total_ms);
+                let t1 = ann.t_end_ms.max(t0.saturating_add(100)).min(total_ms);
+                if t1 <= t0 {
+                    continue;
+                }
+                let s = ass_time(t0);
+                let e = ass_time(t1);
+                let shape = ass_rounded_rect_path(bw, bh, 6);
+                out.push_str(&format!(
+                    "Dialogue: 4,{s},{e},Vector,,0,0,0,,{{\\an7\\clip(0,0,{play_w},{play_h})\\pos({bx},{by})\\1a&HFF&\\3c{color}\\bord3\\shad0\\p1}}{shape}{{\\p0}}\n"
+                ));
+                append_id_badge(&mut out, &s, &e, ann.id, bx, by - 20, color, play_w, play_h);
+            }
+            AnnotationTool::Arrow => {
+                let (Some(p0), Some(p1)) = (ann.points.first(), ann.points.last()) else {
+                    continue;
+                };
+                let dx = f64::from(p1.x - p0.x);
+                let dy = f64::from(p1.y - p0.y);
+                let len = dx.hypot(dy);
+                if len < 4.0 {
+                    continue;
+                }
+                let t0 = ann.t_start_ms.min(total_ms);
+                let t1 = ann.t_end_ms.max(t0.saturating_add(100)).min(total_ms);
+                if t1 <= t0 {
+                    continue;
+                }
+                let s = ass_time(t0);
+                let e = ass_time(t1);
+                let ux = dx / len;
+                let uy = dy / len;
+                let px = -uy;
+                let py = ux;
+                let head_len = (len * 0.28).clamp(14.0, 24.0);
+                let head_half = 8.5;
+                let sx2 = f64::from(p1.x) - ux * head_len * 0.7;
+                let sy2 = f64::from(p1.y) - uy * head_len * 0.7;
+                if let Some(shaft) = ass_line_quad_path(f64::from(p0.x), f64::from(p0.y), sx2, sy2, 4.0) {
+                    append_vector_poly(
+                        &mut out,
+                        4,
+                        &s,
+                        &e,
+                        play_w,
+                        play_h,
+                        color,
+                        "&H00&",
+                        "\\bord1\\3c&H09090B&",
+                        &shaft,
+                    );
+                }
+                let bx_c = f64::from(p1.x) - ux * head_len;
+                let by_c = f64::from(p1.y) - uy * head_len;
+                let head_path = format!(
+                    "m {} {} l {} {} l {} {}",
+                    p1.x,
+                    p1.y,
+                    (bx_c + px * head_half).round() as i32,
+                    (by_c + py * head_half).round() as i32,
+                    (bx_c - px * head_half).round() as i32,
+                    (by_c - py * head_half).round() as i32,
+                );
+                append_vector_poly(
+                    &mut out,
+                    5,
+                    &s,
+                    &e,
+                    play_w,
+                    play_h,
+                    color,
+                    "&H00&",
+                    "\\bord1\\3c&H09090B&",
+                    &head_path,
+                );
+                append_id_badge(
+                    &mut out,
+                    &s,
+                    &e,
+                    ann.id,
+                    p0.x - 10,
+                    p0.y - 22,
+                    color,
+                    play_w,
+                    play_h,
+                );
+            }
         }
     }
 

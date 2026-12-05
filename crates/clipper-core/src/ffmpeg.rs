@@ -332,22 +332,8 @@ pub fn escape_ass_filter_path(path: &Path) -> String {
     out
 }
 
-pub fn render_keylog_banner_args(
-    input: &Path,
-    ass_path: &Path,
-    crf: u8,
-    output: &Path,
-) -> Vec<OsString> {
-    let escaped_ass = escape_ass_filter_path(ass_path);
-    let vf = format!(
-        "pad=iw:ih+{h}:0:0:color=black,ass=filename='{escaped_ass}',format=yuv420p",
-        h = KEYLOG_BANNER_HEIGHT
-    );
-    let mut command = args(["-y", "-hide_banner", "-loglevel", "warning", "-i"]);
-    command.push(input.into());
+fn append_x264_fast_encode(command: &mut Vec<OsString>, crf: u8) {
     command.extend(args([
-        "-vf",
-        &vf,
         "-c:v",
         "libx264",
         "-preset",
@@ -367,6 +353,43 @@ pub fn render_keylog_banner_args(
         "-movflags",
         "+faststart",
     ]));
+}
+
+pub fn render_keylog_banner_args(
+    input: &Path,
+    ass_path: &Path,
+    crf: u8,
+    output: &Path,
+) -> Vec<OsString> {
+    let escaped_ass = escape_ass_filter_path(ass_path);
+    let vf = format!(
+        "pad=iw:ih+{h}:0:0:color=black,ass=filename='{escaped_ass}',format=yuv420p",
+        h = KEYLOG_BANNER_HEIGHT
+    );
+    let mut command = args(["-y", "-hide_banner", "-loglevel", "warning", "-i"]);
+    command.push(input.into());
+    command.extend(args(["-vf", &vf]));
+    append_x264_fast_encode(&mut command, crf);
+    command.push(output.into());
+    command
+}
+
+pub fn render_annotations_args(
+    input: &Path,
+    ass_path: &Path,
+    crf: u8,
+    fps: u8,
+    output: &Path,
+) -> Vec<OsString> {
+    let escaped_ass = escape_ass_filter_path(ass_path);
+    let vf = format!(
+        "fps={fps},ass=filename='{escaped_ass}',format=yuv420p",
+        fps = fps.max(1)
+    );
+    let mut command = args(["-y", "-hide_banner", "-loglevel", "warning", "-i"]);
+    command.push(input.into());
+    command.extend(args(["-vf", &vf]));
+    append_x264_fast_encode(&mut command, crf);
     command.push(output.into());
     command
 }

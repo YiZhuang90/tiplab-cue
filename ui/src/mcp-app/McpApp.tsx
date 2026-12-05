@@ -1,5 +1,5 @@
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps/app-with-deps';
-import { Check, Copy, Film, FolderDown, Keyboard, Link2, Scan, Square, Trash2, X } from 'lucide-react';
+import { Check, Copy, Film, FolderDown, Keyboard, Link2, Pencil, Scan, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '../components/ui/button';
@@ -158,10 +158,11 @@ function McpApp() {
         {recent.map(clip => <li key={clip.clip_id} className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3.5 py-2 min-[650px]:grid-cols-[56px_minmax(0,1fr)_auto]">
           {clip.poster ? <img src={clip.poster} alt="" className="aspect-video w-14 rounded border border-border bg-muted object-cover" /> : <span className="grid aspect-video w-14 place-items-center rounded border border-border bg-muted text-muted-foreground"><Film className="size-4" strokeWidth={1.75} /></span>}
           <div className="min-w-0"><p className="text-xs font-medium">{new Date(clip.created_at_ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour12: false })}</p>
-            <p className="text-xs text-muted-foreground">{formatTime(clip.duration_ms)} · {clip.width} × {clip.height} · {clip.fps} {copyText.fpsUnit} · {formatBytes(clip.size_bytes)}{clip.has_audio && copyText.hasAudio}{clip.has_keystrokes && copyText.clipKeys(clip.keystroke_count ?? 0)}{clip.has_mouse_events && copyText.clipMouse(clip.mouse_event_count ?? 0)}</p></div>
+            <p className="text-xs text-muted-foreground">{formatTime(clip.duration_ms)} · {clip.width} × {clip.height} · {clip.fps} {copyText.fpsUnit} · {formatBytes(clip.size_bytes)}{clip.has_audio && copyText.hasAudio}{clip.has_keystrokes && copyText.clipKeys(clip.keystroke_count ?? 0)}{clip.has_mouse_events && copyText.clipMouse(clip.mouse_event_count ?? 0)}{(clip.annotation_count ?? 0) > 0 && copyText.clipAnnotations(clip.annotation_count ?? 0)}</p></div>
           <div className="col-start-2 flex flex-wrap gap-1 min-[650px]:col-start-auto">
             <Button className="h-7" disabled={blocked || !online} onClick={() => copy(clip, 'file')}>{copied === `${clip.clip_id}:file` ? <Check className="text-success" strokeWidth={1.75} /> : <Copy strokeWidth={1.75} />}{copied === `${clip.clip_id}:file` ? copyText.copied : copyText.copyFile}</Button>
             {(clip.has_keystrokes || clip.has_mouse_events) && <Button className="h-7" disabled={blocked || !online} onClick={() => copy(clip, 'keystrokes')}>{copied === `${clip.clip_id}:keystrokes` ? <Check className="text-success" strokeWidth={1.75} /> : <Keyboard strokeWidth={1.75} />}{copied === `${clip.clip_id}:keystrokes` ? copyText.copied : (clip.has_mouse_events ? copyText.copyEvents : copyText.copyKeys)}</Button>}
+            <Button className="h-7" disabled={blocked || !online} onClick={() => void action(async () => { await callTool('app_open_annotator', { clip_id: clip.clip_id }); })}><Pencil strokeWidth={1.75} />{copyText.annotateBtn}</Button>
             {canAttach && <Button className="h-7" disabled={blocked || clip.expires_at_ms <= Date.now()} onClick={() => attach(clip)}>{attached === clip.clip_id ? <Check className="text-success" strokeWidth={1.75} /> : <Link2 strokeWidth={1.75} />}{attached === clip.clip_id ? copyText.attached : copyText.attach}</Button>}
             <Button className="h-7" disabled={blocked || !online} onClick={() => void action(async () => { await callTool('app_save_clip_dialog', { clip_id: clip.clip_id }); dialogUntil.current = Date.now() + 4000; })}><FolderDown strokeWidth={1.75} />{copyText.saveBtn}</Button>
           </div>

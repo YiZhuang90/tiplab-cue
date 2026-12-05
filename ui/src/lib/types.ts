@@ -18,12 +18,26 @@ export type Settings = {
   save_enabled: boolean; save_target_path: string | null; hotkey: string;
   auto_copy_clipboard: boolean; max_duration_sec: number; last_region: Rect | null;
 };
+export type AnnotationTool = 'laser' | 'rect' | 'arrow';
+export type AnnotationPoint = { t_ms: number; x: number; y: number; x_norm: number; y_norm: number };
+export type AnnotationBbox = {
+  x: number; y: number; width: number; height: number;
+  x_norm: number; y_norm: number; w_norm: number; h_norm: number;
+};
+export type Annotation = {
+  id: number; tool: AnnotationTool; color: string; t_start_ms: number; t_end_ms: number;
+  points: AnnotationPoint[]; bbox?: AnnotationBbox; note?: string;
+};
+export type AnnotatorContext = {
+  clip_id: string; width: number; height: number; duration_ms: number; fps: number;
+  language: Language; annotations: Annotation[];
+};
 export type Progress = { elapsed_ms: number; bytes: number; frames: number };
 export type Clip = {
   clip_id: string; mp4_path: string; events_path?: string; created_at_ms: number; duration_ms: number;
   width: number; height: number; fps: number; size_bytes: number; has_audio: boolean;
   has_keystrokes?: boolean; keystroke_count?: number; has_mouse_events?: boolean; mouse_event_count?: number;
-  keystrokes_summary?: string;
+  annotation_count?: number; keystrokes_summary?: string;
   expires_at_ms: number; poster?: string;
 };
 export type AppState = {

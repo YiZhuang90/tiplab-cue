@@ -72,7 +72,7 @@ try {
   assert.equal(html, readFileSync(join(root, 'dist', 'app.html'), 'utf8'));
   assert.ok(Buffer.byteLength(html) < 1024 ** 2);
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=|<link\b[^>]*\bhref\s*=\s*["'](?:https?:)?\/\//i);
-  assert.equal(tools.tools.length, 9);
+  assert.equal(tools.tools.length, 10);
   const openTool = tools.tools.find(tool => tool.name === 'open_clipper');
   assert.deepEqual(openTool._meta['com.google.antigravity/ui'].entrypoints.map(entry => entry.type), ['aux_pane', 'global']);
   assert.equal(openTool._meta.ui.resourceUri, uri);
@@ -96,7 +96,7 @@ try {
   writeFileSync(override, '<main>development override</main>');
   const [overridden] = rpc([request(9, 'resources/read', { uri })], override);
   assert.equal(overridden.contents[0].text, '<main>development override</main>');
-  console.log(`PASS: 9 stdio responses across 3 sessions; notification silent; 9 tools; ${Buffer.byteLength(html)} HTML bytes; offline clip, expiry, and override verified`);
+  console.log(`PASS: 9 stdio responses across 3 sessions; notification silent; 10 tools; ${Buffer.byteLength(html)} HTML bytes; offline clip, expiry, and override verified`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
