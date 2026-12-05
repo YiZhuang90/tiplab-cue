@@ -325,11 +325,12 @@ impl KeystrokeRecorder {
     pub fn start(
         _config: super::InputCaptureConfig,
         _on_keys: impl Fn(Vec<String>) + Send + 'static,
+        _on_laser: impl Fn(bool) + Send + 'static,
     ) -> io::Result<Self> {
         Ok(Self)
     }
 
-    pub fn finish(self) -> Vec<clipper_core::keylog::KeyEvent> {
-        Vec::new()
+    pub fn finish(self) -> super::CaptureResult {
+        super::CaptureResult::default()
     }
 }

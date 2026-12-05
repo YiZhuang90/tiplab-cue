@@ -776,4 +776,47 @@ fn annotations_ass_summary_and_ipc_roundtrip() {
     assert!(ass.contains("&HF8BD38&"));
     assert!(ass.contains("}#2\n"));
     assert!(ass.contains("}#3\n"));
+
+    let args_both = ffmpeg::render_recording_overlays_args(
+        Path::new("in.mkv"),
+        Some(Path::new("keys.ass")),
+        Some(Path::new("laser.ass")),
+        28,
+        Some(10),
+        Path::new("out.mp4"),
+    );
+    let args_text: Vec<_> = args_both
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let vf = args_text
+        .windows(2)
+        .find(|w| w[0] == "-vf")
+        .map(|w| w[1].clone())
+        .unwrap();
+    assert!(vf.starts_with("fps=10,pad=iw:ih+76:0:0:color=black,ass=filename="));
+    assert!(vf.contains("keys.ass"));
+    assert!(vf.contains("laser.ass"));
+    assert!(vf.ends_with(",format=yuv420p"));
+
+    let args_laser_only = ffmpeg::render_recording_overlays_args(
+        Path::new("in.mkv"),
+        None,
+        Some(Path::new("laser.ass")),
+        28,
+        Some(10),
+        Path::new("out.mp4"),
+    );
+    let laser_text: Vec<_> = args_laser_only
+        .iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let vf2 = laser_text
+        .windows(2)
+        .find(|w| w[0] == "-vf")
+        .map(|w| w[1].clone())
+        .unwrap();
+    assert!(!vf2.contains("pad=iw:ih+76"));
+    assert!(vf2.starts_with("fps=10,ass=filename="));
+    assert!(vf2.ends_with(",format=yuv420p"));
 }

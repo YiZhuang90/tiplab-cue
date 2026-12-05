@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build single-file UI and overlay
+        working-directory: ui
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked -p clipper-mcp -p clipper-daemon
+
+      - name: Run MCP stdio compliance test
+        run: node tests/mcp_stdio.mjs
+
+      - name: Download FFmpeg and stage release archives
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Path release_stage/bin_only, release_stage/plugin/bin, release_stage/plugin/dist, release_stage/plugin/scripts -Force | Out-Null
+
+          $ffmpegZip = 'release_stage/ffmpeg.zip'
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $ffmpegZip -UseBasicParsing
+          Expand-Archive -LiteralPath $ffmpegZip -DestinationPath 'release_stage/ffmpeg_raw' -Force
+          $ffmpegExe = Get-ChildItem -Path 'release_stage/ffmpeg_raw' -Filter 'ffmpeg.exe' -Recurse | Select-Object -First 1
+          if (!$ffmpegExe) { throw 'ffmpeg.exe not found in essentials archive.' }
+
+          $stagedFfmpeg = 'release_stage/bin_only/ffmpeg.exe'
+          Copy-Item -LiteralPath $ffmpegExe.FullName -Destination $stagedFfmpeg -Force
+          Copy-Item -LiteralPath 'scripts/ffmpeg.manifest' -Destination 'release_stage/bin_only/ffmpeg.exe.manifest' -Force
+
+          $sdkBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $mt = Get-ChildItem -LiteralPath $sdkBin -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64\mt.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if ($mt) {
+            & $mt '-nologo' '-manifest' 'scripts/ffmpeg.manifest' "-outputresource:$stagedFfmpeg;#1"
+            if ($LASTEXITCODE -ne 0) { throw "mt.exe failed with code $LASTEXITCODE" }
+          }
+
+          Copy-Item -LiteralPath 'target/release/clipper-mcp.exe' -Destination 'release_stage/bin_only/clipper-mcp.exe' -Force
+          Copy-Item -LiteralPath 'target/release/clipper-daemon.exe' -Destination 'release_stage/bin_only/clipper-daemon.exe' -Force
+
+          Copy-Item -Path 'release_stage/bin_only/*' -Destination 'release_stage/plugin/bin' -Force
+          Copy-Item -LiteralPath 'dist/app.html' -Destination 'release_stage/plugin/dist/app.html' -Force
+          Copy-Item -LiteralPath 'plugin.json' -Destination 'release_stage/plugin/plugin.json' -Force
+          Copy-Item -LiteralPath 'mcp_config.json' -Destination 'release_stage/plugin/mcp_config.json' -Force
+          Copy-Item -LiteralPath 'scripts/mcp-launcher.ps1' -Destination 'release_stage/plugin/scripts/mcp-launcher.ps1' -Force
+          foreach ($dir in @('assets', 'skills', 'rules')) {
+            Copy-Item -Path $dir -Destination "release_stage/plugin/$dir" -Recurse -Force
+          }
+
+          New-Item -ItemType Directory -Path 'release_out' -Force | Out-Null
+          Compress-Archive -Path 'release_stage/bin_only/*' -DestinationPath 'release_out/visual-cue-windows-x64.zip' -Force
+          Compress-Archive -Path 'release_stage/plugin/*' -DestinationPath 'release_out/visual-cue-plugin-windows-x64.zip' -Force
+
+          $lines = foreach ($name in @('visual-cue-windows-x64.zip', 'visual-cue-plugin-windows-x64.zip')) {
+            $hash = (Get-FileHash -LiteralPath "release_out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          [IO.File]::WriteAllText('release_out/SHA256SUMS.txt', ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+
+      - name: Upload Release Assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release_out/visual-cue-windows-x64.zip
+            release_out/visual-cue-plugin-windows-x64.zip
+            release_out/SHA256SUMS.txt

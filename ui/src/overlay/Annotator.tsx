@@ -287,7 +287,7 @@ export function Annotator() {
     const pt = mapPoint(e);
     if (!pt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const nextId = annotations.length + 1;
+    const nextId = (ctx.existing_count ?? 0) + annotations.length + 1;
     draftRef.current = {
       id: nextId,
       tool,

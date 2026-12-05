@@ -13,10 +13,18 @@ use std::{
 pub struct InputCaptureConfig {
     pub capture_keyboard: bool,
     pub capture_mouse: bool,
+    pub live_laser: bool,
     pub ignore_hotkey: String,
     pub rect: PhysicalRect,
     pub video_width: u32,
     pub video_height: u32,
+    pub scale_factor: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CaptureResult {
+    pub events: Vec<clipper_core::keylog::KeyEvent>,
+    pub annotations: Vec<clipper_core::keylog::Annotation>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -82,9 +90,13 @@ pub fn hud_bounds(
     monitor: &Monitor,
     mic: bool,
     input_live: bool,
+    live_laser: bool,
 ) -> Option<Bounds> {
-    let logical_w = (244.0_f64 + if mic { 84.0 } else { 0.0 } + if input_live { 156.0 } else { 0.0 })
-        .min((f64::from(monitor.width) / monitor.scale_factor - 16.0).max(200.0));
+    let logical_w = (244.0_f64
+        + if mic { 84.0 } else { 0.0 }
+        + if input_live { 156.0 } else { 0.0 }
+        + if live_laser { 64.0 } else { 0.0 })
+    .min((f64::from(monitor.width) / monitor.scale_factor - 16.0).max(200.0));
     let width = (logical_w * monitor.scale_factor).ceil() as u32;
     let height = (32.0 * monitor.scale_factor).ceil() as u32;
     if width > monitor.width {

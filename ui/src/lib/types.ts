@@ -30,7 +30,7 @@ export type Annotation = {
 };
 export type AnnotatorContext = {
   clip_id: string; width: number; height: number; duration_ms: number; fps: number;
-  language: Language; annotations: Annotation[];
+  language: Language; existing_count?: number; annotations: Annotation[];
 };
 export type Progress = { elapsed_ms: number; bytes: number; frames: number };
 export type Clip = {

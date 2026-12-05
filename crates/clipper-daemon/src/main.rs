@@ -77,6 +77,7 @@ struct AnnotatorContext {
     duration_ms: u64,
     fps: u8,
     language: Language,
+    existing_count: usize,
     annotations: Vec<Annotation>,
 }
 
@@ -554,11 +555,13 @@ fn start(
     let keylog_on = job.settings.keylog_enabled;
     let mouselog_on = job.settings.mouselog_enabled;
     let language = job.settings.language;
+    let live_laser = cfg!(windows);
     if let Some(bounds) = native::hud_bounds(
         physical,
         &selection.monitor,
         mic_on,
         keylog_on || mouselog_on,
+        live_laser,
     ) {
         let app = app.clone();
         let signal = Arc::clone(&job.signal);
@@ -572,6 +575,7 @@ fn start(
                 mic_on,
                 keylog_on,
                 mouselog_on,
+                live_laser,
                 language,
             ) {
                 eprintln!("录制工具栏不可用：{error}");
@@ -592,6 +596,7 @@ fn create_hud(
     mic: bool,
     keylog: bool,
     mouse: bool,
+    laser: bool,
     language: Language,
 ) -> Result<(), String> {
     let mut params = Vec::new();
@@ -603,6 +608,9 @@ fn create_hud(
     }
     if mouse {
         params.push("mouse=1");
+    }
+    if laser {
+        params.push("laser=1");
     }
     params.push(if language == Language::Zh {
         "lang=zh"
@@ -699,6 +707,7 @@ fn record(app: AppHandle, job: Job) {
     let handle = app.clone();
     let audio_handle = app.clone();
     let keys_handle = app.clone();
+    let laser_handle = app.clone();
     let result = job.run(
         move |progress| {
             let _ = handle.emit_to("hud", "recording-progress", progress);
@@ -708,6 +717,9 @@ fn record(app: AppHandle, job: Job) {
         },
         move |keys| {
             let _ = keys_handle.emit_to("hud", "recording-keys", keys);
+        },
+        move |active| {
+            let _ = laser_handle.emit_to("hud", "recording-laser", active);
         },
     );
     let shared = app.state::<Shared>();
@@ -763,6 +775,22 @@ fn record(app: AppHandle, job: Job) {
     }
 }
 
+fn destroy_window_and_wait(app: &AppHandle, label: &str) {
+    let handle = app.clone();
+    let target = label.to_string();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(existing) = handle.get_webview_window(&target) {
+            let _ = existing.destroy();
+        }
+    });
+    for _ in 0..25 {
+        if app.get_webview_window(label).is_none() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn show_toast(
     app: &AppHandle,
     monitor: &Monitor,
@@ -790,35 +818,24 @@ fn show_toast(
     }
     let bounds = native::toast_bounds(monitor, has_actions || copied_with_events);
     let scale_factor = monitor.scale_factor;
-    let handle = app.clone();
-    let (tx, rx) = mpsc::sync_channel::<Result<(), String>>(1);
-    app.run_on_main_thread(move || {
-        let res = (|| -> Result<(), String> {
-            if let Some(existing) = handle.get_webview_window("toast") {
-                let _ = existing.destroy();
-            }
-            let logical_w = if bounds.width > 0 {
-                f64::from(bounds.width) / scale_factor
-            } else {
-                352.0
-            };
-            let window = floating(&handle, "toast", false)
-                .content_protected(true)
-                .inner_size(logical_w, 40.0)
-                .build()
-                .map_err(text)?;
-            window
-                .set_size(PhysicalSize::new(bounds.width, bounds.height))
-                .map_err(text)?;
-            window
-                .set_position(PhysicalPosition::new(bounds.x, bounds.y))
-                .map_err(text)?;
-            Ok(())
-        })();
-        let _ = tx.send(res);
-    })
-    .map_err(text)?;
-    rx.recv().map_err(text)?
+    destroy_window_and_wait(app, "toast");
+    let logical_w = if bounds.width > 0 {
+        f64::from(bounds.width) / scale_factor
+    } else {
+        352.0
+    };
+    let window = floating(app, "toast", false)
+        .content_protected(true)
+        .inner_size(logical_w, 40.0)
+        .build()
+        .map_err(text)?;
+    window
+        .set_size(PhysicalSize::new(bounds.width, bounds.height))
+        .map_err(text)?;
+    window
+        .set_position(PhysicalPosition::new(bounds.x, bounds.y))
+        .map_err(text)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -869,7 +886,12 @@ fn toast_annotate(
     shared.session.lock().unwrap().toast = None;
     let app = window.app_handle().clone();
     let _ = window.destroy();
-    open_annotator(&app, &clip_id)
+    thread::spawn(move || {
+        if let Err(err) = open_annotator(&app, &clip_id) {
+            report(&app, err);
+        }
+    });
+    Ok(())
 }
 
 fn open_annotator(app: &AppHandle, clip_id: &str) -> Result<(), String> {
@@ -879,30 +901,19 @@ fn open_annotator(app: &AppHandle, clip_id: &str) -> Result<(), String> {
     let logical_w = (f64::from(monitor.width) / monitor.scale_factor * 0.88).clamp(520.0, 960.0);
     let logical_h = (f64::from(monitor.height) / monitor.scale_factor * 0.88).clamp(400.0, 680.0);
     let url = format!("overlay.html?mode=annotate&clip_id={clip_id}");
-    let handle = app.clone();
-    let (tx, rx) = mpsc::sync_channel::<Result<(), String>>(1);
-    app.run_on_main_thread(move || {
-        let res = (|| -> Result<(), String> {
-            if let Some(existing) = handle.get_webview_window("annotator") {
-                let _ = existing.destroy();
-            }
-            let window = WebviewWindowBuilder::new(&handle, "annotator", WebviewUrl::App(url.into()))
-                .title("Visual Cue")
-                .decorations(true)
-                .resizable(true)
-                .inner_size(logical_w, logical_h)
-                .min_inner_size(520.0, 400.0)
-                .center()
-                .visible(true)
-                .build()
-                .map_err(text)?;
-            let _ = window.set_focus();
-            Ok(())
-        })();
-        let _ = tx.send(res);
-    })
-    .map_err(text)?;
-    rx.recv().map_err(text)?
+    destroy_window_and_wait(app, "annotator");
+    let window = WebviewWindowBuilder::new(app, "annotator", WebviewUrl::App(url.into()))
+        .title("Visual Cue")
+        .decorations(true)
+        .resizable(true)
+        .inner_size(logical_w, logical_h)
+        .min_inner_size(520.0, 400.0)
+        .center()
+        .visible(true)
+        .build()
+        .map_err(text)?;
+    let _ = window.set_focus();
+    Ok(())
 }
 
 #[tauri::command]
@@ -921,6 +932,7 @@ fn annotator_context(
         duration_ms: clip.duration_ms,
         fps: clip.fps,
         language,
+        existing_count: clip.annotation_count,
         annotations: Vec::new(),
     })
 }

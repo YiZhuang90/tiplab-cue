@@ -107,6 +107,9 @@ try {
 
 Copy-Item -LiteralPath (Join-Path $root 'dist\app.html') -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $root 'plugin.json') -Destination $Destination -Force
+$destScripts = Join-Path $Destination 'scripts'
+[void](New-Item -ItemType Directory -Path $destScripts -Force)
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mcp-launcher.ps1') -Destination (Join-Path $destScripts 'mcp-launcher.ps1') -Force
 foreach ($directory in @('assets', 'skills', 'rules')) {
     $srcDir = Join-Path $root $directory
     $targetDir = Join-Path $Destination $directory
@@ -121,6 +124,7 @@ foreach ($directory in @('assets', 'skills', 'rules')) {
 }
 $config = Get-Content -LiteralPath (Join-Path $root 'mcp_config.json') -Raw | ConvertFrom-Json
 $config.mcpServers.llm_clipper.command = ((Join-Path $bin 'clipper-mcp.exe') -replace '\\', '/')
+$config.mcpServers.llm_clipper.args = @()
 if (!(Test-Path -LiteralPath (Join-Path $bin 'clipper-mcp.exe') -PathType Leaf)) { throw 'Missing Windows MCP executable.' }
 $json = $config | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText((Join-Path $Destination 'mcp_config.json'), $json, [Text.UTF8Encoding]::new($false))

@@ -30,7 +30,8 @@ Traditional screen recorders are built for *human entertainment* (30–60 fps, m
 | **Private Lease-Based Ring Cache (`%LOCALAPPDATA%`)** | Frequent debugging recordings pile up garbage files on Desktop/Videos. | Clips default to a private `0700` ring cache (`%LOCALAPPDATA%\llm-clipper\ring` on Windows) with lease-based GC (30-min access lease, protecting newest clip & active clipboard clip). Persistent disk saves happen **only** via the explicit native Save As dialog or **Save copy** toggle. |
 | **Dual-File Clipboard (`CF_HDROP`) + Chat Auto-Pairing Rule** | Manually hunting for recorded files breaks flow; additionally, chat UI paste handlers often strip `.json` attachments when pasting `[.mp4, .events.json]` together. | Places **both** `<id>.mp4` and `<id>.events.json` (when keyboard/mouse enabled) onto Windows `CF_HDROP` clipboard. Even when Antigravity's chat box accepts only `<uuid>.mp4` on `Ctrl+V`, the bundled `rules/AGENTS.md` + `SKILL.md` automatically instruct the agent to read the paired `ring\<uuid>.events.json` alongside the video. |
 | **10s Auto-Fading Save Toast** | Finishing a clip shouldn't dump an aggressive modal over your work, yet you still want one-click export if a take is worth keeping. | Shows a compact corner toast for 5s, fades smoothly over the next 5s (hover pauses & resets), offering **Save As…**, **Annotate**, quick text timeline **Events/Keys** copy, and dismiss. |
-| **Post-Record Variable-Speed Review & Laser/Shape Annotator** | Live telestration steals your cursor while interacting with the app, and rapid transient UI glitches are hard to point at in real time. | Clicking **Annotate** on the toast or MCP App opens a dedicated review window with `0.25x / 0.5x / 1x / 2x` speed, `Space` play/pause, `-1f / +1f` frame stepping, fading laser pen (`1250ms`), freeze-frame numbered `#id` **Box** / **Arrow** tools, undo/clear, and one-click FFmpeg ASS burn-in that updates `.mp4`, `.events.json`, and dual-file clipboard. |
+| **Live `Alt`-Hold Laser Pen (During Recording)** | Calling out a specific region mid-demo shouldn't steal mouse clicks or focus from the app you're recording. | Hold **Alt** while recording on Windows to draw a 60fps glowing red fading laser trail over the region (click-through native `UpdateLayeredWindow` excluded from raw capture via `WDA_EXCLUDEFROMCAPTURE`, with menu-bar suppression) and burn crisp vector trails into `.mp4` + `.events.json`. |
+| **Post-Record Variable-Speed Review & Laser/Shape Annotator** | Live telestration captures intent in real time, whereas rapid transient UI glitches benefit from slow-motion frame inspection and static `#id` callouts. | Clicking **Annotate** on the toast or MCP App opens a dedicated review window with `0.25x / 0.5x / 1x / 2x` speed, `Space` play/pause, `-1f / +1f` frame stepping, fading laser pen (`1250ms`), freeze-frame numbered `#id` **Box** / **Arrow** tools, undo/clear, and one-click FFmpeg ASS burn-in that updates `.mp4`, `.events.json`, and dual-file clipboard. |
 | **Native MCP Server + Auto-Start Daemon + MCP App Sidecar** | Requires zero manual daemon startup after IDE restarts while preserving user physical consent. | `clipper-mcp` (pure Rust stdio MCP) non-blockingly starts `clipper-daemon` on `initialize`, exposes `get_latest_clip`, `wake_clipper_overlay`, and an interactive `< 1 MiB` single-file `shadcn/ui` side pane (`open_clipper`). MCP can wake the overlay, **never** silently record without user click/Enter. |
 | **EN / ZH Language Switcher (Default English)** | Teams and workflows vary between English and Chinese UI preferences. | Persistent `EN` / `中` toggle across the selection overlay, annotator, and MCP App header, synced live with HUD and toast. |
 
@@ -128,31 +129,37 @@ visual-cue/
 ├── rules/AGENTS.md             # Always-on Antigravity rules (auto-pairing pasted MP4s with .events.json)
 ├── skills/                     # Bundled Antigravity skills (llm-clipper, llm-clipper-deploy)
 ├── scripts/
-│   ├── install_plugin.ps1      # Windows installer (hot-replaces locked executables, embeds FFmpeg PerMonitorV2 manifest)
+│   ├── install.ps1             # One-line zero-toolchain Windows installer (GitHub Releases + SHA-256 verification)
+│   ├── mcp-launcher.ps1        # Lazy release binary fetcher & stdio bridge for `agy plugin install`
+│   ├── install_plugin.ps1      # Windows source installer (hot-replaces locked executables, embeds FFmpeg PerMonitorV2 manifest)
 │   ├── install_plugin.sh       # macOS / Linux installer skeleton
 │   └── deploy_and_refresh.ps1  # Windows build-check + install + Antigravity RefreshMcpServers + daemon check
+├── .github/workflows/          # GitHub Actions CI release builder (`visual-cue-windows-x64.zip` + plugin bundle)
 ├── tests/                      # Workspace integration tests, live FFmpeg calibration tests, MCP stdio tests
 └── docs/                       # M0 probe results, architecture specs (V1/V2), Fable audit, Phase 2+ roadmap
 ```
 
 ---
 
-## Installation (Antigravity Plugin Model)
+## Installation (Zero-Toolchain or From Source)
 
-Visual Cue targets Antigravity's standard user plugin directory layout:
+### Option 1: Direct Antigravity CLI Install (Recommended, Zero Toolchain)
 
-```text
-~/.gemini/config/plugins/<plugin-dir>/
-├── plugin.json
-├── mcp_config.json
-├── assets/logo.svg
-├── bin/               # Compiled clipper-mcp, clipper-daemon, ffmpeg
-├── dist/app.html      # Single-file CSP-safe MCP App UI (< 1 MiB)
-├── rules/AGENTS.md
-└── skills/
+```bash
+agy plugin install https://github.com/YiZhuang90/visual-cue
 ```
 
-### Build & Install from Source on Windows
+Validates cleanly with `agy plugin validate --strict`. On first MCP startup, [`scripts/mcp-launcher.ps1`](scripts/mcp-launcher.ps1) downloads and SHA-256-verifies the prebuilt Windows release binaries (`clipper-mcp`, `clipper-daemon`, DPI-aware `ffmpeg`) into `$PLUGIN_DATA` automatically—no Rust, Node.js, or manual FFmpeg setup required.
+
+### Option 2: One-Line PowerShell Installer (Windows, Zero Toolchain)
+
+```powershell
+irm https://raw.githubusercontent.com/YiZhuang90/visual-cue/main/scripts/install.ps1 | iex
+```
+
+Downloads the full prebuilt plugin bundle from GitHub Releases, verifies SHA-256 checksums, and installs to `%USERPROFILE%\.gemini\config\plugins\llm-clipper`.
+
+### Option 3: Build & Install from Source on Windows
 
 Prerequisites:
 - **Rust toolchain** (`cargo`, `rustc`)
@@ -167,8 +174,6 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_plugin.ps1
 # Or if already built, deploy + hot-refresh inside an active Antigravity session:
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy_and_refresh.ps1
 ```
-
-> **Note on distribution**: Source-build + `install_plugin.ps1` is the standard *developer installation workflow* for native Rust/Tauri Antigravity plugins. For zero-toolchain end-user installation later, the standard pattern is attaching prebuilt binaries via GitHub Releases or publishing through the Antigravity Marketplace.
 
 ---
 
@@ -193,7 +198,7 @@ node tests/mcp_stdio.mjs
 ## Roadmap
 
 - **Full macOS Parity**: `CGEventTap` keyboard/mouse capture + ScreenCaptureKit / `avfoundation` validation (Windows currently leads).
-- **Zero-Toolchain Prebuilt Releases**: GitHub Actions + release installer fetching signed binaries without requiring Rust/Node locally.
+- **Antigravity Marketplace Publishing**: Submit partner bundle for one-click **+** installation inside Antigravity Customizations.
 
 ---
 

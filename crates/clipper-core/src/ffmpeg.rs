@@ -355,23 +355,46 @@ fn append_x264_fast_encode(command: &mut Vec<OsString>, crf: u8) {
     ]));
 }
 
-pub fn render_keylog_banner_args(
+pub fn render_recording_overlays_args(
     input: &Path,
-    ass_path: &Path,
+    banner_ass: Option<&Path>,
+    annotations_ass: Option<&Path>,
     crf: u8,
+    fps: Option<u8>,
     output: &Path,
 ) -> Vec<OsString> {
-    let escaped_ass = escape_ass_filter_path(ass_path);
-    let vf = format!(
-        "pad=iw:ih+{h}:0:0:color=black,ass=filename='{escaped_ass}',format=yuv420p",
-        h = KEYLOG_BANNER_HEIGHT
-    );
+    let mut filters = Vec::new();
+    if let Some(fps) = fps {
+        filters.push(format!("fps={}", fps.max(1)));
+    }
+    if let Some(banner) = banner_ass {
+        let escaped_ass = escape_ass_filter_path(banner);
+        filters.push(format!(
+            "pad=iw:ih+{h}:0:0:color=black,ass=filename='{escaped_ass}'",
+            h = KEYLOG_BANNER_HEIGHT
+        ));
+    }
+    if let Some(ann) = annotations_ass {
+        let escaped_ass = escape_ass_filter_path(ann);
+        filters.push(format!("ass=filename='{escaped_ass}'"));
+    }
+    filters.push("format=yuv420p".into());
+    let vf = filters.join(",");
     let mut command = args(["-y", "-hide_banner", "-loglevel", "warning", "-i"]);
     command.push(input.into());
     command.extend(args(["-vf", &vf]));
     append_x264_fast_encode(&mut command, crf);
     command.push(output.into());
     command
+}
+
+pub fn render_keylog_banner_args(
+    input: &Path,
+    ass_path: &Path,
+    crf: u8,
+    output: &Path,
+) -> Vec<OsString> {
+    render_recording_overlays_args(input, Some(ass_path), None, crf, None, output)
 }
 
 pub fn render_annotations_args(
@@ -381,17 +404,7 @@ pub fn render_annotations_args(
     fps: u8,
     output: &Path,
 ) -> Vec<OsString> {
-    let escaped_ass = escape_ass_filter_path(ass_path);
-    let vf = format!(
-        "fps={fps},ass=filename='{escaped_ass}',format=yuv420p",
-        fps = fps.max(1)
-    );
-    let mut command = args(["-y", "-hide_banner", "-loglevel", "warning", "-i"]);
-    command.push(input.into());
-    command.extend(args(["-vf", &vf]));
-    append_x264_fast_encode(&mut command, crf);
-    command.push(output.into());
-    command
+    render_recording_overlays_args(input, None, Some(ass_path), crf, Some(fps), output)
 }
 
 pub fn parse_audio_level_line(line: &str) -> Option<u8> {

@@ -1,6 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Check, Circle, FolderDown, FolderOpen, Keyboard, Mic, MicOff, Mouse, Pencil, Save, Square, X } from 'lucide-react';
+import { Check, Circle, FolderDown, FolderOpen, Keyboard, Mic, MicOff, Mouse, Pencil, Save, Sparkles, Square, X } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
@@ -244,11 +244,13 @@ function Hud() {
   const [progress, setProgress] = useState<Progress>({ elapsed_ms: 0, bytes: 0, frames: 0 });
   const [audioLevel, setAudioLevel] = useState(0);
   const [pressedKeys, setPressedKeys] = useState<string[]>([]);
+  const [laserActive, setLaserActive] = useState(false);
   const [pending, setPending] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const mic = params.get('mic') === '1';
   const keylog = params.get('keylog') === '1';
   const mouse = params.get('mouse') === '1';
+  const laser = params.get('laser') === '1';
   const lang: Language = params.get('lang') === 'zh' ? 'zh' : 'en';
   const copy = t(lang);
   const inputLive = keylog || mouse;
@@ -285,6 +287,9 @@ function Hud() {
           }
         })
       : undefined;
+    const laserListen = laser
+      ? nativeWindow.listen<boolean>('recording-laser', event => setLaserActive(event.payload))
+      : undefined;
     const decay = mic
       ? window.setInterval(() => {
           if (Date.now() - lastAudioAt.current > 110) {
@@ -297,10 +302,11 @@ function Hud() {
       void listen.then(unlisten => unlisten());
       if (audioListen) void audioListen.then(unlisten => unlisten());
       if (keysListen) void keysListen.then(unlisten => unlisten());
+      if (laserListen) void laserListen.then(unlisten => unlisten());
       if (decay) window.clearInterval(decay);
       window.clearTimeout(clearKeysTimer.current);
     };
-  }, [mic, inputLive]);
+  }, [mic, inputLive, laser]);
 
   function end(action: 'stop' | 'cancel') {
     setPending(true);
@@ -341,6 +347,13 @@ function Hud() {
       ) : (
         <span className="truncate text-[11px] text-muted-foreground">{mouse && !keylog ? copy.waitingMouse : copy.waitingKey}</span>
       )}
+    </span>}
+    {laser && <span className={cn(
+      'inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition-colors',
+      laserActive ? 'bg-destructive/15 text-destructive' : 'bg-muted/70 text-muted-foreground',
+    )}>
+      <Sparkles className={cn('size-3 shrink-0', laserActive && 'animate-pulse text-destructive')} strokeWidth={1.75} />
+      <span>{laserActive ? copy.laserActive : copy.laserIdle}</span>
     </span>}
     <span className="font-mono">{formatTime(progress.elapsed_ms)}</span><span className="text-muted-foreground">·</span><span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{formatBytes(progress.bytes)}</span>
     <Button variant="ghost" className="h-7 px-1.5" disabled={pending} onClick={() => end('stop')}><Square strokeWidth={1.75} />{copy.stop}</Button>

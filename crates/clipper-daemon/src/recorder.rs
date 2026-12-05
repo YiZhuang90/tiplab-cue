@@ -4,8 +4,8 @@ use clipper_core::{
     ffmpeg::{self, Capture, Progress},
     geometry::{scaled_size, Monitor, PhysicalRect},
     keylog::{
-        generate_banner_ass, save_keylog, summarize_events, CoordinateSystem, KeyAction,
-        KeyEventKind, KeystrokeLog,
+        generate_annotations_ass, generate_banner_ass, save_keylog, summarize_annotations,
+        summarize_events, CoordinateSystem, KeyAction, KeyEventKind, KeystrokeLog,
     },
     now_ms,
     ring::{Clip, Ring, LEASE_MS},
@@ -51,10 +51,12 @@ impl Job {
         publish_progress: impl Fn(Progress) + Send + Sync + 'static,
         publish_audio: impl Fn(u8) + Send + Sync + 'static,
         publish_keys: impl Fn(Vec<String>) + Send + Sync + 'static,
+        publish_laser: impl Fn(bool) + Send + Sync + 'static,
     ) -> io::Result<Option<Clip>> {
         let progress = Arc::new(publish_progress);
         let audio = Arc::new(publish_audio);
         let keys_cb = Arc::new(publish_keys);
+        let laser_cb = Arc::new(publish_laser);
         let id = Ring::new_id();
         let mkv = self.ring.path(&id, "part.mkv");
         let mp4 = self.ring.path(&id, "part.mp4");
@@ -71,6 +73,7 @@ impl Job {
             progress,
             audio,
             keys_cb,
+            laser_cb,
         );
         let _ = fs::remove_file(&mkv);
         let _ = fs::remove_file(&ass);
@@ -87,6 +90,7 @@ impl Job {
         P: Fn(Progress) + Send + Sync + 'static,
         A: Fn(u8) + Send + Sync + 'static,
         K: Fn(Vec<String>) + Send + Sync + 'static,
+        L: Fn(bool) + Send + Sync + 'static,
     >(
         &self,
         id: &str,
@@ -98,6 +102,7 @@ impl Job {
         progress: Arc<P>,
         audio: Arc<A>,
         keys_cb: Arc<K>,
+        laser_cb: Arc<L>,
     ) -> io::Result<Option<Clip>> {
         if self.signal.load(Ordering::Acquire) != 0 {
             return Ok(None);
@@ -113,17 +118,25 @@ impl Job {
         let capture_kb = self.settings.keylog_enabled;
         let capture_mouse = self.settings.mouselog_enabled;
         let capture_any = capture_kb || capture_mouse;
-        let key_recorder = if capture_any {
+        let live_laser = cfg!(windows);
+        let key_recorder = if capture_any || live_laser {
             let publisher = Arc::clone(&keys_cb);
+            let laser_pub = Arc::clone(&laser_cb);
             let config = native::InputCaptureConfig {
                 capture_keyboard: capture_kb,
                 capture_mouse,
+                live_laser,
                 ignore_hotkey: self.settings.hotkey.clone(),
                 rect: self.rect,
                 video_width: width,
                 video_height: height,
+                scale_factor: self.monitor.scale_factor,
             };
-            match native::KeystrokeRecorder::start(config, move |keys| publisher(keys)) {
+            match native::KeystrokeRecorder::start(
+                config,
+                move |keys| publisher(keys),
+                move |active| laser_pub(active),
+            ) {
                 Ok(rec) => Some(rec),
                 Err(error) => {
                     eprintln!("input hook failed: {error}");
@@ -143,7 +156,13 @@ impl Job {
             let _ = fs::remove_file(mkv);
             attempt = self.record(&Capture::Gdi, mkv, progress, audio)?;
         }
-        let events = key_recorder.map_or_else(Vec::new, native::KeystrokeRecorder::finish);
+        let native::CaptureResult {
+            events,
+            mut annotations,
+        } = key_recorder.map_or_else(
+            native::CaptureResult::default,
+            native::KeystrokeRecorder::finish,
+        );
         let signal = self.signal.load(Ordering::Acquire);
         if signal == CANCEL {
             return Ok(None);
@@ -163,14 +182,54 @@ impl Job {
             .elapsed_ms
             .max(attempt.progress.frames.saturating_mul(1000) / u64::from(encoding.fps));
         let final_height = if capture_any {
-            let script = generate_banner_ass(&events, width, height, duration_ms, encoding.fps);
-            fs::write(ass, script)?;
-            self.run_stage(ffmpeg::render_keylog_banner_args(mkv, ass, encoding.crf, mp4))?;
             height + ffmpeg::KEYLOG_BANNER_HEIGHT
         } else {
-            self.run_stage(ffmpeg::remux_args(mkv, mp4))?;
             height
         };
+        for (idx, ann) in annotations.iter_mut().enumerate() {
+            ann.id = idx + 1;
+            if final_height > 0 {
+                for pt in &mut ann.points {
+                    pt.y_norm = ((f64::from(pt.y) / f64::from(final_height)) * 10_000.0).round()
+                        as f32
+                        / 10_000.0;
+                }
+            }
+        }
+        let laser_ass = self.ring.path(id, "laser.ass");
+        let banner_opt = if capture_any {
+            let script = generate_banner_ass(&events, width, height, duration_ms, encoding.fps);
+            fs::write(ass, script)?;
+            Some(ass)
+        } else {
+            None
+        };
+        let ann_opt = if !annotations.is_empty() {
+            let script = generate_annotations_ass(&annotations, width, final_height, duration_ms);
+            fs::write(&laser_ass, script)?;
+            Some(laser_ass.as_path())
+        } else {
+            None
+        };
+        let final_fps = if ann_opt.is_some() {
+            encoding.fps.max(10)
+        } else {
+            encoding.fps
+        };
+        let encode_result = if banner_opt.is_some() || ann_opt.is_some() {
+            self.run_stage(ffmpeg::render_recording_overlays_args(
+                mkv,
+                banner_opt,
+                ann_opt,
+                encoding.crf,
+                ann_opt.map(|_| final_fps),
+                mp4,
+            ))
+        } else {
+            self.run_stage(ffmpeg::remux_args(mkv, mp4))
+        };
+        let _ = fs::remove_file(&laser_ass);
+        encode_result?;
         self.run_stage(ffmpeg::poster_args(mp4, poster))?;
         if self.signal.load(Ordering::Acquire) == CANCEL {
             return Ok(None);
@@ -194,8 +253,13 @@ impl Job {
             .count();
         let has_keystrokes = capture_kb && keystroke_count > 0;
         let has_mouse_events = capture_mouse && mouse_event_count > 0;
-        if capture_any {
-            let summary_lines = summarize_events(&events);
+        if capture_any || !annotations.is_empty() {
+            let mut summary_lines = if capture_any {
+                summarize_events(&events)
+            } else {
+                Vec::new()
+            };
+            summary_lines.extend(summarize_annotations(&annotations));
             let log = KeystrokeLog {
                 clip_id: id.into(),
                 started_at_ms,
@@ -206,7 +270,7 @@ impl Job {
                 coordinate_system: CoordinateSystem::default(),
                 events,
                 summary_lines,
-                annotations: Vec::new(),
+                annotations: annotations.clone(),
             };
             if let Err(error) = save_keylog(&log, events_file) {
                 eprintln!("save events.json failed: {error}");
@@ -224,14 +288,14 @@ impl Job {
             duration_ms,
             width,
             height: final_height,
-            fps: encoding.fps,
+            fps: final_fps,
             size_bytes,
             has_audio: self.microphone.is_some(),
             has_keystrokes,
             keystroke_count,
             has_mouse_events,
             mouse_event_count,
-            annotation_count: 0,
+            annotation_count: annotations.len(),
             saved_path: None,
             clipboard_seq: None,
         }))
