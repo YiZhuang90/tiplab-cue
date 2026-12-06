@@ -39,7 +39,7 @@
   <tr>
     <td width="33.3%" align="center">
       <a href="https://cue.tiplab.org/#showcase">
-        <img src="https://cue.tiplab.org/videos/visual-cue-intro.gif" alt="Bug Fix Demo" />
+        <img src="https://cue.tiplab.org/videos/cue-intro.gif" alt="Bug Fix Demo" />
       </a>
       <br />
       <strong>Bug Fix</strong><br />
