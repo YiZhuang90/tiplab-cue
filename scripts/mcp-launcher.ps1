@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$repo = 'YiZhuang90/visual-cue'
-$zipName = 'visual-cue-windows-x64.zip'
+$repo = 'YiZhuang90/tiplab-cue'
+$zipName = 'cue-windows-x64.zip'
 $pluginRoot = Split-Path -Parent $PSScriptRoot
 
 function Log-Stderr {
@@ -47,7 +47,7 @@ if (Test-Path -LiteralPath $localBin -PathType Leaf) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $tagBase = "https://github.com/$repo/releases/download/v$version"
     $latestBase = "https://github.com/$repo/releases/latest/download"
-    $staging = Join-Path ([IO.Path]::GetTempPath()) ("visual-cue-bin-" + [Guid]::NewGuid().ToString('N'))
+    $staging = Join-Path ([IO.Path]::GetTempPath()) ("cue-bin-" + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $staging -Force)
     try {
         $zipPath = Join-Path $staging $zipName

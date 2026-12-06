@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo = 'YiZhuang90/visual-cue'
-$bundleName = 'visual-cue-plugin-windows-x64.zip'
+$repo = 'YiZhuang90/tiplab-cue'
+$bundleName = 'cue-plugin-windows-x64.zip'
 $baseUrl = if ($Version) {
     $tag = if ($Version.StartsWith('v')) { $Version } else { "v$Version" }
     "https://github.com/$repo/releases/download/$tag"
@@ -29,7 +29,7 @@ function Get-ExpectedHash {
     return $null
 }
 
-$staging = Join-Path ([IO.Path]::GetTempPath()) ("visual-cue-setup-" + [Guid]::NewGuid().ToString('N'))
+$staging = Join-Path ([IO.Path]::GetTempPath()) ("cue-setup-" + [Guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory -Path $staging -Force)
 try {
     $zipPath = Join-Path $staging $bundleName

@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Designed%20for-Antigravity-34d399?style=flat" alt="Designed for Antigravity" /></a>
   <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Website-cue.tiplab.org-10b981?style=flat" alt="Website" /></a>
-  <a href="https://github.com/YiZhuang90/visual-cue/releases"><img src="https://img.shields.io/github/v/release/YiZhuang90/visual-cue?style=flat&amp;color=34d399" alt="Release" /></a>
+  <a href="https://github.com/YiZhuang90/tiplab-cue/releases"><img src="https://img.shields.io/github/v/release/YiZhuang90/tiplab-cue?style=flat&amp;color=34d399" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
 </p>
 
@@ -156,7 +156,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 ### Option 1: Direct Antigravity CLI Install (Recommended, Zero Toolchain)
 
 ```bash
-agy plugin install https://github.com/YiZhuang90/visual-cue
+agy plugin install https://github.com/YiZhuang90/tiplab-cue
 ```
 
 Passes `agy plugin validate --strict` cleanly. On first MCP startup, [`scripts/mcp-launcher.ps1`](scripts/mcp-launcher.ps1) downloads and SHA-256-verifies the prebuilt Windows release binaries (`clipper-mcp`, `clipper-daemon`, DPI-aware `ffmpeg`) into `$PLUGIN_DATA` automatically—no Rust, Node.js, or manual FFmpeg setup required.
@@ -164,7 +164,7 @@ Passes `agy plugin validate --strict` cleanly. On first MCP startup, [`scripts/m
 ### Option 2: One-Line PowerShell Installer (Windows, Zero Toolchain)
 
 ```powershell
-irm https://raw.githubusercontent.com/YiZhuang90/visual-cue/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/YiZhuang90/tiplab-cue/main/scripts/install.ps1 | iex
 ```
 
 Downloads the full prebuilt plugin bundle from GitHub Releases, verifies SHA-256 checksums, and installs into `%USERPROFILE%\.gemini\config\plugins\llm-clipper`.
@@ -238,7 +238,7 @@ When keyboard/mouse capture or laser annotations are present, Cue writes `<clip_
 ## Architecture & Repository Layout
 
 ```text
-visual-cue/
+tiplab-cue/
 ├── Cargo.toml                  # Rust workspace
 ├── crates/
 │   ├── clipper-core/           # Settings/i18n, DPI region math, FFmpeg args, key/mouse timeline & ASS generator, ring cache, IPC

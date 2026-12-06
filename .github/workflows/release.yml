@@ -89,10 +89,10 @@ jobs:
           }
 
           New-Item -ItemType Directory -Path 'release_out' -Force | Out-Null
-          Compress-Archive -Path 'release_stage/bin_only/*' -DestinationPath 'release_out/visual-cue-windows-x64.zip' -Force
-          Compress-Archive -Path 'release_stage/plugin/*' -DestinationPath 'release_out/visual-cue-plugin-windows-x64.zip' -Force
+          Compress-Archive -Path 'release_stage/bin_only/*' -DestinationPath 'release_out/cue-windows-x64.zip' -Force
+          Compress-Archive -Path 'release_stage/plugin/*' -DestinationPath 'release_out/cue-plugin-windows-x64.zip' -Force
 
-          $lines = foreach ($name in @('visual-cue-windows-x64.zip', 'visual-cue-plugin-windows-x64.zip')) {
+          $lines = foreach ($name in @('cue-windows-x64.zip', 'cue-plugin-windows-x64.zip')) {
             $hash = (Get-FileHash -LiteralPath "release_out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $name"
           }
@@ -103,6 +103,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release_out/visual-cue-windows-x64.zip
-            release_out/visual-cue-plugin-windows-x64.zip
+            release_out/cue-windows-x64.zip
+            release_out/cue-plugin-windows-x64.zip
             release_out/SHA256SUMS.txt
