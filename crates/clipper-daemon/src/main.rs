@@ -198,10 +198,9 @@ fn report(app: &AppHandle, message: String) {
         .show();
 }
 
-fn active_monitor(app: &AppHandle) -> Result<(Monitor, usize), String> {
+fn active_monitor(app: &AppHandle, lang: Language) -> Result<(Monitor, usize), String> {
     let cursor = app.cursor_position().map_err(text)?;
     let monitors = app.available_monitors().map_err(text)?;
-    let lang = current_language(app);
     let monitor = monitors
         .iter()
         .enumerate()
@@ -293,7 +292,7 @@ fn overlay(app: &AppHandle) -> Result<(), String> {
             }
             DaemonState::Idle => {}
         }
-        let (monitor, monitor_index) = active_monitor(app)?;
+        let (monitor, monitor_index) = active_monitor(app, lang)?;
         let previous = native::previous_foreground();
         session.generation = session.generation.wrapping_add(1);
         session.selection = Some(Selection {
@@ -1014,7 +1013,7 @@ fn toast_annotate(
 fn open_annotator(app: &AppHandle, clip_id: &str) -> Result<(), String> {
     let shared = app.state::<Shared>();
     let _ = shared.ring.touch_lease(clip_id).map_err(text)?;
-    let (monitor, _) = active_monitor(app)?;
+    let (monitor, _) = active_monitor(app, current_language(app))?;
     let logical_w = (f64::from(monitor.width) / monitor.scale_factor * 0.88).clamp(520.0, 960.0);
     let logical_h = (f64::from(monitor.height) / monitor.scale_factor * 0.88).clamp(400.0, 680.0);
     let url = format!("overlay.html?mode=annotate&clip_id={clip_id}");
@@ -1194,7 +1193,7 @@ async fn annotator_apply(
                 let _ = w.destroy();
             }
         });
-        if let Ok((monitor, _)) = active_monitor(&app) {
+        if let Ok((monitor, _)) = active_monitor(&app, settings.language) {
             let _ = show_toast(&app, &monitor, &clip, settings.auto_copy_clipboard, settings.language);
         }
         Ok(())
