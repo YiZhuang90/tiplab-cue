@@ -22,7 +22,7 @@ function Get-ExpectedHash {
     return $null
 }
 
-$version = '0.2.1'
+$version = '0.2.2'
 $manifestPath = Join-Path $pluginRoot 'plugin.json'
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
     try {

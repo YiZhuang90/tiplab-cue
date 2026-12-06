@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "clipper-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "clipper-daemon"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "clipboard-rs",
  "clipper-core",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "clipper-mcp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "clipper-core",
