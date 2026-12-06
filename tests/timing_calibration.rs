@@ -406,13 +406,13 @@ mod timing {
         bg: (i32, i32, i32),
     ) -> bool {
         let mut hits = 0usize;
-        for y in (cy - 32)..=(cy + 32) {
-            for x in (cx - 32)..=cx {
+        for y in (cy - 36)..=(cy + 36) {
+            for x in (cx - 36)..=(cx - 6) {
                 let dx = x - cx;
                 let dy = y - cy;
                 let d2 = dx * dx + dy * dy;
-                // Annulus radius 10..30px on left semicircle (covers Stage 1 + Stage 2 ripples)
-                if !(100..=900).contains(&d2) {
+                // Annulus radius 10..36px strictly left of cursor (covers Stage 1..3 ripples without YUV cursor-edge ringing)
+                if !(100..=1296).contains(&d2) {
                     continue;
                 }
                 let idx = (y as usize * w + x as usize) * 3;
@@ -420,7 +420,10 @@ mod timing {
                 let g = i32::from(frame[idx + 1]);
                 let b = i32::from(frame[idx + 2]);
                 if (g - r >= 35 && g - b >= 20)
-                    || (g - bg.1 >= 30 && g - r >= 35 && b < bg.2 - 15)
+                    || (bg.2 > 180
+                        && g - bg.1 >= 40
+                        && (g - r) - (bg.1 - bg.0) >= 20
+                        && b < bg.2 - 15)
                 {
                     hits += 1;
                 }
