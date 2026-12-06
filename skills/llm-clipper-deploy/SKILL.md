@@ -32,7 +32,7 @@ Pass `-Build` only when you want the script itself to run `npm ci`, `npm run bui
 ## Governance Boundaries
 
 - NEVER use `write_file` or `edit_file` directly on paths under `%USERPROFILE%\.gemini\config\`. Always edit source files inside the repository and deploy via `deploy_and_refresh.ps1` / `install_plugin.ps1`.
-- NEVER touch `hooks.json`, `hook-guard.mjs`, `settings.json`, `agentic-cfd`, or `plato-cogos`.
+- NEVER touch `hooks.json`, `hook-guard.mjs`, `settings.json`, or plugins that belong to other projects.
 - NEVER print or echo `$env:ANTIGRAVITY_CSRF_TOKEN`.
 
 ## Acceptance Gates
