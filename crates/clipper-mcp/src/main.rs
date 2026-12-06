@@ -142,7 +142,7 @@ fn latest(count: usize) -> Value {
         }
     }
     if latest.is_empty() {
-        return result("没有可读取的录屏，请让用户重新录制。", json!({"clips":[]}));
+        return result("No recordings available; ask the user to record a new clip.", json!({"clips":[]}));
     }
     let mut text_lines = vec!["Call read_file on each mp4_path to read the video.".to_string()];
     for item in &latest {
@@ -164,7 +164,7 @@ fn launch() -> io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut command = Command::new("open");
-        command.arg("-a").arg(exe.with_file_name("LLM Clipper.app"));
+        command.arg("-a").arg(exe.with_file_name("Cue.app"));
         command
     };
     #[cfg(windows)]
@@ -198,24 +198,24 @@ fn wake() -> Value {
         clipper_core::ffmpeg::detect_display_session(),
         clipper_core::ffmpeg::DisplaySession::Wayland
     ) {
-        let mut result = failure("当前会话是 Wayland。此版本需要 X11 才能录屏。");
+        let mut result = failure("Current session is Wayland. Screen capture requires X11.");
         result["structuredContent"] = json!({"code":"unsupported_wayland","session":"wayland"});
         return result;
     }
     if let Ok(reply) = call(IpcRequest::WakeOverlay) {
-        return ipc_result(Ok(reply), "已请求唤醒框选。");
+        return ipc_result(Ok(reply), "Requested capture overlay.");
     }
     if let Err(error) = launch() {
-        return failure(&format!("无法启动录制守护程序：{error}"));
+        return failure(&format!("Failed to launch capture daemon: {error}"));
     }
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(4) {
         thread::sleep(Duration::from_millis(100));
         if let Ok(reply) = call(IpcRequest::WakeOverlay) {
-            return ipc_result(Ok(reply), "已请求唤醒框选。");
+            return ipc_result(Ok(reply), "Requested capture overlay.");
         }
     }
-    failure("录制守护程序未就绪。请从桌面会话中启动它。")
+    failure("Capture daemon is not ready. Please start it from a desktop session.")
 }
 
 fn ipc_result(reply: io::Result<IpcResponse>, message: &str) -> Value {
@@ -223,8 +223,8 @@ fn ipc_result(reply: io::Result<IpcResponse>, message: &str) -> Value {
         Ok(IpcResponse::Ok) => result(message, json!({"ok":true})),
         Ok(IpcResponse::Purged(count)) => result(message, json!({"removed":count})),
         Ok(IpcResponse::Error { message, .. }) => failure(&message),
-        Ok(_) => failure("守护程序返回了意外响应。"),
-        Err(_) => failure("录制守护程序离线或暂时无法连接。"),
+        Ok(_) => failure("Unexpected daemon response."),
+        Err(_) => failure("Capture daemon is offline or unreachable."),
     }
 }
 
@@ -242,40 +242,40 @@ fn tools() -> Vec<Value> {
     let id = json!({"clip_id":{"type":"string"}});
     let mut open = tool(
         "open_clipper",
-        "打开录屏面板并查看守护程序状态。",
+        "Open the Cue recorder panel and check daemon status.",
         json!({}),
         &[],
         json!({
         "ui":{"resourceUri":URI},"com.google.antigravity/ui":{"entrypoints":[
-            {"type":"aux_pane","title":"Visual Cue"},{"type":"global","title":"Visual Cue"}]}}),
+            {"type":"aux_pane","title":"Cue"},{"type":"global","title":"Cue"}]}}),
     );
-    open["title"] = json!("Visual Cue");
+    open["title"] = json!("Cue");
     vec![
         open,
         tool(
             "get_latest_clip",
-            "获取近期录屏路径，随后使用 read_file 读取视频。",
+            "Get recent clip paths so you can inspect videos with read_file.",
             json!({"count":{"type":"integer","minimum":1,"maximum":5,"default":1}}),
             &[],
             Value::Null,
         ),
         tool(
             "wake_clipper_overlay",
-            "唤醒原生框选，用户可自行开始录制。",
+            "Wake the native region selection overlay so the user can start recording.",
             json!({}),
             &[],
             Value::Null,
         ),
         tool(
             "app_get_state",
-            "读取面板状态，可续租将挂载的录屏。",
+            "Read panel state and optionally extend the lease of an attached clip.",
             id.clone(),
             &[],
             app.clone(),
         ),
         tool(
             "app_copy_clip",
-            "将文件、路径或键盘记录复制到系统剪贴板。",
+            "Copy clip files, paths, or interaction summary to the system clipboard.",
             json!({"clip_id":{"type":"string"},"mode":{"type":"string","enum":["file","path","keystrokes"]}}),
             &["clip_id", "mode"],
             app.clone(),
@@ -289,28 +289,28 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "app_save_clip_dialog",
-            "打开原生另存为对话框。",
+            "Open the native Save As dialog for a clip.",
             json!({"clip_id":{"type":"string"}}),
             &["clip_id"],
             app.clone(),
         ),
         tool(
             "app_stop_or_cancel",
-            "停止或取消当前录制。",
+            "Stop or cancel the active recording.",
             json!({"action":{"type":"string","enum":["stop","cancel"]}}),
             &["action"],
             app.clone(),
         ),
         tool(
             "app_purge_expired",
-            "清理已过期且可以删除的缓存。",
+            "Purge expired clips from the local ring cache.",
             json!({}),
             &[],
             app.clone(),
         ),
         tool(
             "app_set_language",
-            "Switch the Visual Cue UI language between English and Chinese.",
+            "Switch the Cue UI language between English and Chinese.",
             json!({"language":{"type":"string","enum":["en","zh"]}}),
             &["language"],
             app,
@@ -322,7 +322,7 @@ fn call_tool(params: &Value) -> Value {
     let arguments = &params["arguments"];
     let id = arguments["clip_id"].as_str().map(str::to_owned);
     match params["name"].as_str().unwrap_or_default() {
-        "open_clipper" => result("Visual Cue", state()),
+        "open_clipper" => result("Cue", state()),
         "get_latest_clip" => latest(arguments["count"].as_u64().unwrap_or(1).clamp(1, 5) as usize),
         "wake_clipper_overlay" => wake(),
         "app_get_state" => {
@@ -335,10 +335,10 @@ fn call_tool(params: &Value) -> Value {
                         if cached_clips().iter().any(|clip| {
                             clip.clip_id == clip_id && clip.expires_at_ms > now_ms()
                         }) => {}
-                    _ => return failure("录屏已不可用，请重新录制。"),
+                    _ => return failure("Recording is no longer available; please capture a new clip."),
                 }
             }
-            result("已更新录屏状态。", state())
+            result("Updated recorder state.", state())
         }
         "app_copy_clip" => match (id, arguments["mode"].as_str()) {
             (Some(clip_id), Some(mode @ ("file" | "path" | "keystrokes"))) => {
@@ -347,9 +347,9 @@ fn call_tool(params: &Value) -> Value {
                     "path" => CopyMode::PathText,
                     _ => CopyMode::Keystrokes,
                 };
-                ipc_result(call(IpcRequest::CopyClip { clip_id, mode }), "已复制。")
+                ipc_result(call(IpcRequest::CopyClip { clip_id, mode }), "Copied.")
             }
-            _ => failure("需要录屏编号与复制方式。"),
+            _ => failure("clip_id and mode are required."),
         },
         "app_open_annotator" => match id {
             Some(clip_id) => ipc_result(
@@ -361,16 +361,16 @@ fn call_tool(params: &Value) -> Value {
         "app_save_clip_dialog" => match id {
             Some(clip_id) => ipc_result(
                 call(IpcRequest::TriggerNativeSaveDialog { clip_id }),
-                "已打开另存为对话框。",
+                "Opened Save As dialog.",
             ),
-            None => failure("需要录屏编号。"),
+            None => failure("clip_id is required."),
         },
         "app_stop_or_cancel" => match arguments["action"].as_str() {
-            Some("stop") => ipc_result(call(IpcRequest::StopRecording), "已请求停止录制。"),
-            Some("cancel") => ipc_result(call(IpcRequest::CancelRecording), "已请求取消录制。"),
-            _ => failure("需要指定停止或取消。"),
+            Some("stop") => ipc_result(call(IpcRequest::StopRecording), "Requested stop recording."),
+            Some("cancel") => ipc_result(call(IpcRequest::CancelRecording), "Requested cancel recording."),
+            _ => failure("action must be 'stop' or 'cancel'."),
         },
-        "app_purge_expired" => ipc_result(call(IpcRequest::PurgeExpired), "清理完成。"),
+        "app_purge_expired" => ipc_result(call(IpcRequest::PurgeExpired), "Purged expired cache."),
         "app_set_language" => {
             let language = match arguments["language"].as_str() {
                 Some("en") => Language::En,
@@ -394,7 +394,7 @@ fn call_tool(params: &Value) -> Value {
                 }
             }
         }
-        _ => failure("未知工具。"),
+        _ => failure("Unknown tool."),
     }
 }
 
@@ -433,7 +433,7 @@ fn respond(request: Value) -> Option<Value> {
             json!({"protocolVersion":version,"capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":"llm-clipper-mcp","version":VERSION}})
         }
         "ping" => json!({}),
-        "resources/list" => json!({"resources":[{"uri":URI,"name":"Visual Cue","mimeType":MIME}]}),
+        "resources/list" => json!({"resources":[{"uri":URI,"name":"Cue","mimeType":MIME}]}),
         "resources/read" if params["uri"] == URI => {
             let html =
                 env::var_os("LLM_CLIPPER_APP_HTML").and_then(|path| fs::read_to_string(path).ok());

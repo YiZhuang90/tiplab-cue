@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>com.llmclipper.daemon</string>
-  <key>CFBundleName</key><string>LLM Clipper</string>
-  <key>CFBundleDisplayName</key><string>LLM Clipper</string>
+  <key>CFBundleName</key><string>Cue</string>
+  <key>CFBundleDisplayName</key><string>Cue</string>
   <key>CFBundleExecutable</key><string>clipper-daemon</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

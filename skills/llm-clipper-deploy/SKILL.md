@@ -1,9 +1,9 @@
 ---
 name: llm-clipper-deploy
-description: Post-build deploy, MCP hot-refresh, and daemon readiness verification for Visual Cue (llm-clipper) after verified compilation and tests in the repository root.
+description: Post-build deploy, MCP hot-refresh, and daemon readiness verification for Cue (llm-clipper) after verified compilation and tests in the repository root.
 ---
 
-# Visual Cue Post-Build Deploy & Hot-Refresh
+# Cue Post-Build Deploy & Hot-Refresh
 
 Use this skill immediately after verifying frontend and Rust release builds/tests pass in the repository root so updated binaries, UI assets, and skills go live without asking the user to run shell commands manually.
 
@@ -46,4 +46,4 @@ Confirm exit code `0` and verify all fields in the JSON output:
 
 ## Step 6 / Final Disable -> Enable Handoff
 
-Antigravity blocks `JetboxWriteState` from `run_command` subprocesses and forbids hand-editing `~/.gemini/config/config.json`. MCP servers and `dist/app.html` already hot-reload via `RefreshMcpServers`; whenever `plugin.json`, `skills/`, or `rules/` changed and a Disable -> Enable toggle is wanted, always end your reply with `[Visual Cue](customization://llm-clipper)` so the user can toggle Disable -> Enable live in two clicks without restarting.
+Antigravity blocks `JetboxWriteState` from `run_command` subprocesses and forbids hand-editing `~/.gemini/config/config.json`. MCP servers and `dist/app.html` already hot-reload via `RefreshMcpServers`; whenever `plugin.json`, `skills/`, or `rules/` changed and a Disable -> Enable toggle is wanted, always end your reply with `[Cue](customization://llm-clipper)` so the user can toggle Disable -> Enable live in two clicks without restarting.

@@ -173,7 +173,7 @@ pub fn devices(exe: &Path) -> io::Result<Vec<Device>> {
             .output()?;
         let mut devices = vec![Device {
             id: "default".into(),
-            name: "系统默认麦克风".into(),
+            name: "System Default Microphone".into(),
         }];
         let log = String::from_utf8_lossy(&output.stdout);
         for line in log.lines() {

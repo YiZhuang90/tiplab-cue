@@ -20,7 +20,7 @@ esac
 mkdir -p -- "$destination/bin" "$destination/dist" "$destination/assets" "$destination/skills" "$destination/rules"
 install -m 0755 "$root/target/release/clipper-mcp" "$destination/bin/clipper-mcp"
 if [[ "$(uname -s)" == Darwin ]]; then
-  bundle="$destination/bin/LLM Clipper.app/Contents"
+  bundle="$destination/bin/Cue.app/Contents"
   mkdir -p -- "$bundle/MacOS"
   install -m 0755 "$root/target/release/clipper-daemon" "$bundle/MacOS/clipper-daemon"
   install -m 0755 "$ffmpeg_path" "$bundle/MacOS/ffmpeg"
@@ -49,4 +49,4 @@ EOF
 for directory in assets skills rules; do
   cp -R -- "$root/$directory/." "$destination/$directory/"
 done
-printf 'Installed LLM Clipper to %s. Refresh llm-clipper_llm_clipper in Antigravity.\n' "$destination"
+printf 'Installed Cue to %s. Refresh llm-clipper_llm_clipper in Antigravity.\n' "$destination"

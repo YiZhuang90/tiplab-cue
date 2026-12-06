@@ -177,7 +177,7 @@ impl Job {
                 Ok(None)
             } else {
                 Err(io::Error::other(format!(
-                    "FFmpeg 录制失败：{}",
+                    "FFmpeg recording failed: {}",
                     attempt.details
                 )))
             };
@@ -344,7 +344,7 @@ impl Job {
             return Ok(());
         }
         Err(io::Error::other(format!(
-            "FFmpeg 处理录屏失败：{}",
+            "FFmpeg post-processing failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )))
     }

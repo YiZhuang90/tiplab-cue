@@ -355,7 +355,7 @@ function Hud() {
       <Sparkles className={cn('size-3 shrink-0', laserActive && 'animate-pulse text-destructive')} strokeWidth={1.75} />
       <span>{laserActive ? copy.laserActive : copy.laserIdle}</span>
     </span>}
-    <span className="font-mono">{formatTime(progress.elapsed_ms)}</span><span className="text-muted-foreground">·</span><span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{formatBytes(progress.bytes)}</span>
+    <span className="font-mono">{formatTime(progress.elapsed_ms)}</span><span className="text-muted-foreground">·</span><span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{formatBytes(progress.bytes, lang)}</span>
     <Button variant="ghost" className="h-7 px-1.5" disabled={pending} onClick={() => end('stop')}><Square strokeWidth={1.75} />{copy.stop}</Button>
     <Button variant="ghost" className="h-7 px-1.5" disabled={pending} onClick={() => end('cancel')}><X strokeWidth={1.75} />{copy.cancel}</Button>
   </main>;
@@ -407,7 +407,7 @@ function Toast() {
     className="flex h-10 w-full items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground shadow-md">
     <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
     <span className="min-w-0 flex-1 truncate">
-      {info.auto_copied ? (info.copied_with_events ? copy.copiedVideoEvents : copy.copied) : copy.done} · <span className="font-mono">{formatTime(info.duration_ms)}</span> · <span className="font-mono">{formatBytes(info.size_bytes)}</span>
+      {info.auto_copied ? (info.copied_with_events ? copy.copiedVideoEvents : copy.copied) : copy.done} · <span className="font-mono">{formatTime(info.duration_ms)}</span> · <span className="font-mono">{formatBytes(info.size_bytes, info.language ?? 'en')}</span>
       {info.has_keystrokes && <span className="text-muted-foreground">{copy.keysShort(info.keystroke_count)}</span>}
       {info.has_mouse_events && <span className="text-muted-foreground">{copy.mouseShort(info.mouse_event_count)}</span>}
     </span>

@@ -130,6 +130,62 @@ fn context(session: &Session) -> Option<OverlayContext> {
     })
 }
 
+fn msg(lang: Language, en: &'static str, zh: &'static str) -> &'static str {
+    if lang == Language::Zh {
+        zh
+    } else {
+        en
+    }
+}
+
+fn current_language(app: &AppHandle) -> Language {
+    app.state::<Shared>()
+        .session
+        .lock()
+        .unwrap()
+        .settings
+        .language
+}
+
+fn build_tray_menu(
+    app: &AppHandle,
+    lang: Language,
+    hotkey: &str,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let wake_label = if lang == Language::Zh {
+        format!("唤醒框选录制（{hotkey}）")
+    } else {
+        format!("Wake Capture Overlay ({hotkey})")
+    };
+    let wake = MenuItem::with_id(app, "wake", wake_label, true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop", msg(lang, "Stop Recording", "停止录制"), true, None::<&str>)?;
+    let cancel = MenuItem::with_id(app, "cancel", msg(lang, "Cancel Recording", "取消录制"), true, None::<&str>)?;
+    let clear = MenuItem::with_id(app, "purge", msg(lang, "Purge Expired Cache", "清理过期缓存"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", msg(lang, "Quit", "退出"), true, None::<&str>)?;
+    Menu::with_items(app, &[&wake, &stop, &cancel, &clear, &quit])
+}
+
+fn tray_tooltip(lang: Language, recording: bool) -> &'static str {
+    if recording {
+        msg(lang, "Cue · Recording", "Cue · 录制中")
+    } else {
+        "Cue"
+    }
+}
+
+fn refresh_tray(app: &AppHandle, lang: Language, hotkey: &str, recording: bool) {
+    let handle = app.clone();
+    let hotkey = hotkey.to_string();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.tray_by_id("clipper") {
+            if let Ok(menu) = build_tray_menu(&handle, lang, &hotkey) {
+                let _ = tray.set_menu(Some(menu));
+            }
+            let _ = tray.set_tooltip(Some(tray_tooltip(lang, recording)));
+        }
+    });
+}
+
 fn report(app: &AppHandle, message: String) {
     eprintln!("{message}");
     app.state::<Shared>().session.lock().unwrap().error = Some(message.clone());
@@ -137,7 +193,7 @@ fn report(app: &AppHandle, message: String) {
     let _ = app
         .notification()
         .builder()
-        .title("Visual Cue")
+        .title("Cue")
         .body(message)
         .show();
 }
@@ -145,6 +201,7 @@ fn report(app: &AppHandle, message: String) {
 fn active_monitor(app: &AppHandle) -> Result<(Monitor, usize), String> {
     let cursor = app.cursor_position().map_err(text)?;
     let monitors = app.available_monitors().map_err(text)?;
+    let lang = current_language(app);
     let monitor = monitors
         .iter()
         .enumerate()
@@ -157,7 +214,7 @@ fn active_monitor(app: &AppHandle) -> Result<(Monitor, usize), String> {
                 && cursor.y < f64::from(position.y) + f64::from(size.height)
         })
         .or_else(|| monitors.iter().enumerate().next())
-        .ok_or_else(|| "没有找到可用显示器。".to_string())?;
+        .ok_or_else(|| msg(lang, "No available display found.", "没有找到可用显示器。").to_string())?;
     let (index, monitor) = monitor;
     let (position, size) = (monitor.position(), monitor.size());
     Ok((
@@ -188,7 +245,7 @@ fn floating<'a>(
     focused: bool,
 ) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("overlay.html".into()))
-        .title("Visual Cue")
+        .title("Cue")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -207,13 +264,27 @@ fn overlay(app: &AppHandle) -> Result<(), String> {
         ffmpeg::detect_display_session(),
         ffmpeg::DisplaySession::Wayland
     ) {
-        return Err("当前会话是 Wayland。此版本需要 X11 才能录屏。".into());
+        let lang = current_language(app);
+        return Err(msg(
+            lang,
+            "Current session is Wayland. Screen capture requires X11.",
+            "当前会话是 Wayland。此版本需要 X11 才能录屏。",
+        )
+        .into());
     }
     let shared = app.state::<Shared>();
     let context = {
         let mut session = shared.session.lock().unwrap();
+        let lang = session.settings.language;
         match session.state() {
-            DaemonState::Recording => return Err("正在录制。请先停止当前录制。".into()),
+            DaemonState::Recording => {
+                return Err(msg(
+                    lang,
+                    "Recording in progress. Please stop it first.",
+                    "正在录制。请先停止当前录制。",
+                )
+                .into());
+            }
             DaemonState::Selecting => {
                 if let Some(window) = app.get_webview_window("overlay") {
                     let _ = window.set_focus();
@@ -274,7 +345,13 @@ fn allow(window: &WebviewWindow, label: &str) -> Result<(), String> {
     if window.label() == label {
         Ok(())
     } else {
-        Err("此操作仅能在指定的原生窗口执行。".into())
+        let lang = current_language(window.app_handle());
+        Err(msg(
+            lang,
+            "This action is only allowed from the designated native window.",
+            "此操作仅能在指定的原生窗口执行。",
+        )
+        .into())
     }
 }
 
@@ -285,7 +362,8 @@ fn overlay_context(
 ) -> Result<OverlayContext, String> {
     allow(&window, "overlay")?;
     let session = shared.session.lock().unwrap();
-    context(&session).ok_or_else(|| "框选尚未开始。".into())
+    let lang = session.settings.language;
+    context(&session).ok_or_else(|| msg(lang, "Selection has not started.", "框选尚未开始。").into())
 }
 
 #[tauri::command]
@@ -338,9 +416,14 @@ fn set_language(
     language: Language,
 ) -> Result<(), String> {
     allow(&window, "overlay")?;
-    let mut session = shared.session.lock().unwrap();
-    session.settings.language = language;
-    session.settings.save(&shared.settings_file).map_err(text)
+    let (hotkey, recording) = {
+        let mut session = shared.session.lock().unwrap();
+        session.settings.language = language;
+        session.settings.save(&shared.settings_file).map_err(text)?;
+        (session.settings.hotkey.clone(), session.recording.is_some())
+    };
+    refresh_tray(window.app_handle(), language, &hotkey, recording);
+    Ok(())
 }
 
 #[tauri::command]
@@ -364,20 +447,22 @@ async fn microphones(window: WebviewWindow) -> Result<Vec<Device>, String> {
 async fn pick_save_target(window: WebviewWindow) -> Result<Option<PathBuf>, String> {
     allow(&window, "overlay")?;
     let app = window.app_handle().clone();
-    let generation = app
-        .state::<Shared>()
-        .session
-        .lock()
-        .unwrap()
-        .selection
-        .as_ref()
-        .map(|selection| selection.generation)
-        .ok_or_else(|| "框选尚未开始。".to_string())?;
+    let (lang, generation) = {
+        let shared = app.state::<Shared>();
+        let session = shared.session.lock().unwrap();
+        let lang = session.settings.language;
+        let gen_id = session
+            .selection
+            .as_ref()
+            .map(|selection| selection.generation)
+            .ok_or_else(|| msg(lang, "Selection has not started.", "框选尚未开始。").to_string())?;
+        (lang, gen_id)
+    };
     let (sender, receiver) = mpsc::sync_channel(1);
     app.dialog()
         .file()
         .set_parent(&window)
-        .set_title("选择另存文件夹")
+        .set_title(msg(lang, "Choose Output Folder", "选择另存文件夹"))
         .pick_folder(move |folder| {
             let _ = sender.send(folder);
         });
@@ -411,7 +496,8 @@ async fn start_recording(
 ) -> Result<(), String> {
     allow(&window, "overlay")?;
     if !window.is_focused().map_err(text)? {
-        return Err("请先激活框选窗口。".into());
+        let lang = current_language(window.app_handle());
+        return Err(msg(lang, "Please focus the selection window first.", "请先激活框选窗口。").into());
     }
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || start(&app, rect, settings, generation))
@@ -428,11 +514,12 @@ fn start(
     let shared = app.state::<Shared>();
     let (selection, mut settings) = {
         let session = shared.session.lock().unwrap();
+        let lang = input.language;
         let selection = session
             .selection
             .clone()
             .filter(|selection| selection.generation == generation)
-            .ok_or_else(|| "框选已结束。".to_string())?;
+            .ok_or_else(|| msg(lang, "Selection has ended.", "框选已结束。").to_string())?;
         (selection, session.settings.clone())
     };
     settings.preset = input.preset;
@@ -444,8 +531,14 @@ fn start(
     settings.language = input.language;
     settings.save_enabled = input.save_enabled;
     settings.save_target_path = selection.save_target.clone();
+    let lang = settings.language;
     if settings.save_enabled && settings.save_target_path.is_none() {
-        return Err("请选择另存文件夹，或关闭另存为。".into());
+        return Err(msg(
+            lang,
+            "Please choose an output folder or turn off Save Copy.",
+            "请选择另存文件夹，或关闭另存为。",
+        )
+        .into());
     }
     settings.validate().map_err(text)?;
     settings.last_region = Some(clamp_region_to_monitor(&rect, &selection.monitor).map_err(text)?);
@@ -454,7 +547,13 @@ fn start(
         settings.custom.width = physical.width;
         settings.custom.height = physical.height;
     }
-    let exe = ffmpeg::resolve().map_err(|error| format!("找不到 FFmpeg：{error}"))?;
+    let exe = ffmpeg::resolve().map_err(|error| {
+        if lang == Language::Zh {
+            format!("找不到 FFmpeg：{error}")
+        } else {
+            format!("FFmpeg not found: {error}")
+        }
+    })?;
     let capture =
         native::capture(&selection.monitor, &exe, selection.monitor_index).map_err(text)?;
     let microphone = if settings.mic_enabled {
@@ -465,7 +564,14 @@ fn start(
             .and_then(|id| available.iter().find(|device| &device.id == id));
         Some(
             device
-                .ok_or_else(|| "所选麦克风不可用，请重新选择或关闭麦克风。".to_string())?
+                .ok_or_else(|| {
+                    msg(
+                        lang,
+                        "Selected microphone is unavailable. Please pick another or mute mic.",
+                        "所选麦克风不可用，请重新选择或关闭麦克风。",
+                    )
+                    .to_string()
+                })?
                 .id
                 .clone(),
         )
@@ -480,14 +586,19 @@ fn start(
             .as_ref()
             .is_none_or(|current| current.generation != generation)
         {
-            return Err("框选已结束。".into());
+            return Err(msg(lang, "Selection has ended.", "框选已结束。").into());
         }
         if !shared
             .ring
             .make_room(now_ms(), native::clipboard_sequence())
             .map_err(text)?
         {
-            return Err("缓存已达 12 条，仍在使用的录屏受到保护。请等到租约过期后再录制。".into());
+            return Err(msg(
+                lang,
+                "Ring cache reached its 12-clip limit while existing clips are still leased. Wait for leases to expire before recording.",
+                "缓存已达 12 条，仍在使用的录屏受到保护。请等到租约过期后再录制。",
+            )
+            .into());
         }
         settings.save(&shared.settings_file).map_err(text)?;
         session.settings = settings.clone();
@@ -514,11 +625,12 @@ fn start(
     let previous = selection.previous;
     let handle = app.clone();
     let (sender, receiver) = mpsc::sync_channel(1);
+    let hotkey = job.settings.hotkey.clone();
     let transition = app
         .run_on_main_thread(move || {
             let hidden = handle
                 .get_webview_window("overlay")
-                .ok_or_else(|| "框选窗口已关闭。".to_string())
+                .ok_or_else(|| msg(lang, "Selection window was closed.", "框选窗口已关闭。").to_string())
                 .and_then(|window| window.hide().map_err(text));
             if let Err(error) = hidden {
                 let _ = sender.send(Err(error));
@@ -538,7 +650,10 @@ fn start(
                 recording.borders = borders;
             }
             if let Some(tray) = handle.tray_by_id("clipper") {
-                let _ = tray.set_tooltip(Some("Visual Cue · 录制中"));
+                if let Ok(menu) = build_tray_menu(&handle, lang, &hotkey) {
+                    let _ = tray.set_menu(Some(menu));
+                }
+                let _ = tray.set_tooltip(Some(tray_tooltip(lang, true)));
             }
             let _ = sender.send(Ok(()));
         })
@@ -580,7 +695,7 @@ fn start(
                 live_laser,
                 language,
             ) {
-                eprintln!("录制工具栏不可用：{error}");
+                eprintln!("recording HUD unavailable: {error}");
             }
         });
     }
@@ -626,7 +741,7 @@ fn create_hud(
     };
     let logical_w = f64::from(bounds.width) / scale_factor;
     let window = WebviewWindowBuilder::new(app, "hud", WebviewUrl::App(url.into()))
-        .title("Visual Cue")
+        .title("Cue")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -694,13 +809,14 @@ fn signal(app: &AppHandle, action: u8) -> bool {
 #[tauri::command]
 fn hud_action(window: WebviewWindow, action: &str) -> Result<(), String> {
     allow(&window, "hud")?;
+    let lang = current_language(window.app_handle());
     let action = match action {
         "stop" => STOP,
         "cancel" => CANCEL,
-        _ => return Err("未知录制操作。".into()),
+        _ => return Err(msg(lang, "Unknown recording action.", "未知录制操作。").into()),
     };
     if !signal(window.app_handle(), action) {
-        return Err("当前没有正在进行的录制。".into());
+        return Err(msg(lang, "No active recording.", "当前没有正在进行的录制。").into());
     }
     Ok(())
 }
@@ -752,7 +868,7 @@ fn record(app: AppHandle, job: Job) {
             let _ = window.destroy();
         }
         if let Some(tray) = handle.tray_by_id("clipper") {
-            let _ = tray.set_tooltip(Some("Visual Cue"));
+            let _ = tray.set_tooltip(Some("Cue"));
         }
         let shared = handle.state::<Shared>();
         let mut session = shared.session.lock().unwrap();
@@ -767,7 +883,7 @@ fn record(app: AppHandle, job: Job) {
             let language = job.settings.language;
             thread::spawn(move || {
                 if let Err(err) = show_toast(&toast_app, &monitor, &clip, auto_copied, language) {
-                    eprintln!("保存提示浮窗不可用：{err}");
+                    eprintln!("save toast unavailable: {err}");
                 }
             });
         }
@@ -843,13 +959,12 @@ fn show_toast(
 #[tauri::command]
 fn toast_context(window: WebviewWindow, shared: State<'_, Shared>) -> Result<ToastContext, String> {
     allow(&window, "toast")?;
-    shared
-        .session
-        .lock()
-        .unwrap()
+    let session = shared.session.lock().unwrap();
+    let lang = session.settings.language;
+    session
         .toast
         .clone()
-        .ok_or_else(|| "提示信息已失效。".into())
+        .ok_or_else(|| msg(lang, "Notification has expired.", "提示信息已失效。").into())
 }
 
 #[tauri::command]
@@ -905,7 +1020,7 @@ fn open_annotator(app: &AppHandle, clip_id: &str) -> Result<(), String> {
     let url = format!("overlay.html?mode=annotate&clip_id={clip_id}");
     destroy_window_and_wait(app, "annotator");
     let window = WebviewWindowBuilder::new(app, "annotator", WebviewUrl::App(url.into()))
-        .title("Visual Cue")
+        .title("Cue")
         .decorations(true)
         .resizable(true)
         .inner_size(logical_w, logical_h)
@@ -1102,9 +1217,10 @@ fn toast_copy_keys(
     clip_id: String,
 ) -> Result<(), String> {
     allow(&window, "toast")?;
+    let lang = shared.session.lock().unwrap().settings.language;
     let mut clip = shared.ring.touch_lease(&clip_id).map_err(text)?;
     let path = companion_events_path(&clip.mp4_path)
-        .ok_or_else(|| "没有关联的交互记录文件。".to_string())?;
+        .ok_or_else(|| msg(lang, "No companion interaction events file.", "没有关联的交互记录文件。").to_string())?;
     let log = load_keylog(&path).map_err(text)?;
     let summary = format_summary_text(&log);
     clip.clipboard_seq = native::clipboard_copy_text(&summary).map_err(text)?;
@@ -1127,29 +1243,50 @@ fn discard_parts(ring: &Ring, clip: &Clip) {
 }
 
 fn publish(job: &Job, ring: &Ring, mut clip: Clip) -> Result<Clip, String> {
+    let lang = job.settings.language;
     if let Err(error) = ring.publish(&clip) {
         discard_parts(ring, &clip);
-        return Err(format!("无法发布录屏：{error}"));
+        return Err(if lang == Language::Zh {
+            format!("无法发布录屏：{error}")
+        } else {
+            format!("Failed to publish clip: {error}")
+        });
     }
     let mut errors = Vec::new();
     if let Some(target) = job.settings.auto_save_target() {
         match save_clip_to_path(&clip, target) {
             Ok(path) => clip.saved_path = Some(path),
-            Err(error) => errors.push(format!("另存失败：{error}")),
+            Err(error) => errors.push(if lang == Language::Zh {
+                format!("另存失败：{error}")
+            } else {
+                format!("Failed to save copy: {error}")
+            }),
         }
     }
     if job.settings.auto_copy_clipboard {
         let paths = clip_copy_paths(&clip);
         match native::clipboard_copy_files(&paths) {
             Ok(sequence) => clip.clipboard_seq = sequence,
-            Err(error) => errors.push(format!("复制录屏失败：{error}")),
+            Err(error) => errors.push(if lang == Language::Zh {
+                format!("复制录屏失败：{error}")
+            } else {
+                format!("Failed to copy clip: {error}")
+            }),
         }
     }
     if let Err(error) = ring.update(&clip) {
-        errors.push(format!("无法更新录屏信息：{error}"));
+        errors.push(if lang == Language::Zh {
+            format!("无法更新录屏信息：{error}")
+        } else {
+            format!("Failed to update clip metadata: {error}")
+        });
     }
     if let Err(error) = ring.gc(now_ms(), native::clipboard_sequence(), false) {
-        errors.push(format!("缓存清理失败：{error}"));
+        errors.push(if lang == Language::Zh {
+            format!("缓存清理失败：{error}")
+        } else {
+            format!("Cache cleanup failed: {error}")
+        });
     }
     if errors.is_empty() {
         Ok(clip)
@@ -1161,8 +1298,13 @@ fn publish(job: &Job, ring: &Ring, mut clip: Clip) -> Result<Clip, String> {
 fn save_dialog(app: &AppHandle, id: &str) -> io::Result<()> {
     let shared = app.state::<Shared>();
     let mut session = shared.session.lock().unwrap();
+    let lang = session.settings.language;
     if session.save_dialog_open {
-        return Err(io::Error::other("已有另存为对话框在打开。"));
+        return Err(io::Error::other(msg(
+            lang,
+            "A Save As dialog is already open.",
+            "已有另存为对话框在打开。",
+        )));
     }
     let clip = shared.ring.touch_lease(id)?;
     session.save_dialog_open = true;
@@ -1170,9 +1312,9 @@ fn save_dialog(app: &AppHandle, id: &str) -> io::Result<()> {
     let handle = app.clone();
     app.dialog()
         .file()
-        .set_title("另存录屏")
-        .add_filter("MP4 视频", &["mp4"])
-        .set_file_name(format!("录屏-{}.mp4", clip.created_at_ms))
+        .set_title(msg(lang, "Save Recording", "另存录屏"))
+        .add_filter(msg(lang, "MP4 Video", "MP4 视频"), &["mp4"])
+        .set_file_name(format!("cue-{}.mp4", clip.created_at_ms))
         .save_file(move |target| {
             thread::spawn(move || {
                 let shared = handle.state::<Shared>();
@@ -1194,7 +1336,12 @@ fn save_dialog(app: &AppHandle, id: &str) -> io::Result<()> {
                 })();
                 shared.session.lock().unwrap().save_dialog_open = false;
                 if let Err(error) = result {
-                    report(&handle, format!("另存录屏失败：{error}"));
+                    let message = if lang == Language::Zh {
+                        format!("另存录屏失败：{error}")
+                    } else {
+                        format!("Failed to save recording: {error}")
+                    };
+                    report(&handle, message);
                 }
             });
         });
@@ -1205,7 +1352,11 @@ fn purge(app: &AppHandle) -> io::Result<usize> {
     let shared = app.state::<Shared>();
     let session = shared.session.lock().unwrap();
     if session.recording.is_some() {
-        return Err(io::Error::other("录制完成后可清理缓存。"));
+        return Err(io::Error::other(msg(
+            session.settings.language,
+            "Cache can be purged after recording finishes.",
+            "录制完成后可清理缓存。",
+        )));
     }
     shared.ring.gc(now_ms(), native::clipboard_sequence(), true)
 }
@@ -1231,6 +1382,7 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 }))
             }
             IpcRequest::WakeOverlay => {
+                let lang = shared.session.lock().unwrap().settings.language;
                 #[cfg(target_os = "linux")]
                 if matches!(
                     ffmpeg::detect_display_session(),
@@ -1238,11 +1390,22 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 ) {
                     return Ok(IpcResponse::error(
                         "unsupported_wayland",
-                        "当前会话是 Wayland。此版本需要 X11 才能录屏。",
+                        msg(
+                            lang,
+                            "Current session is Wayland. Screen capture requires X11.",
+                            "当前会话是 Wayland。此版本需要 X11 才能录屏。",
+                        ),
                     ));
                 }
                 if shared.session.lock().unwrap().recording.is_some() {
-                    return Ok(IpcResponse::error("busy", "正在录制。请先停止当前录制。"));
+                    return Ok(IpcResponse::error(
+                        "busy",
+                        msg(
+                            lang,
+                            "Recording in progress. Please stop it first.",
+                            "正在录制。请先停止当前录制。",
+                        ),
+                    ));
                 }
                 queue_wake(app);
                 IpcResponse::Ok
@@ -1251,14 +1414,22 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 if signal(app, STOP) {
                     IpcResponse::Ok
                 } else {
-                    IpcResponse::error("not_recording", "当前没有正在进行的录制。")
+                    let lang = shared.session.lock().unwrap().settings.language;
+                    IpcResponse::error(
+                        "not_recording",
+                        msg(lang, "No active recording.", "当前没有正在进行的录制。"),
+                    )
                 }
             }
             IpcRequest::CancelRecording => {
                 if signal(app, CANCEL) {
                     IpcResponse::Ok
                 } else {
-                    IpcResponse::error("not_recording", "当前没有正在进行的录制。")
+                    let lang = shared.session.lock().unwrap().settings.language;
+                    IpcResponse::error(
+                        "not_recording",
+                        msg(lang, "No active recording.", "当前没有正在进行的录制。"),
+                    )
                 }
             }
             IpcRequest::ListClips { limit } => {
@@ -1277,6 +1448,10 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 IpcResponse::Clip(shared.ring.touch_lease(&clip_id)?)
             }
             IpcRequest::CopyClip { clip_id, mode } => {
+                let lang = {
+                    let session = shared.session.lock().unwrap();
+                    session.settings.language
+                };
                 let _session = shared.session.lock().unwrap();
                 let mut clip = shared.ring.touch_lease(&clip_id)?;
                 clip.clipboard_seq = match mode {
@@ -1286,7 +1461,14 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                     }
                     CopyMode::Keystrokes => {
                         let path = companion_events_path(&clip.mp4_path).ok_or_else(|| {
-                            io::Error::new(io::ErrorKind::NotFound, "没有关联的交互记录文件。")
+                            io::Error::new(
+                                io::ErrorKind::NotFound,
+                                msg(
+                                    lang,
+                                    "No companion interaction events file.",
+                                    "没有关联的交互记录文件。",
+                                ),
+                            )
                         })?;
                         let log = load_keylog(&path)?;
                         native::clipboard_copy_text(&format_summary_text(&log))?
@@ -1304,9 +1486,13 @@ fn request(app: &AppHandle, message: IpcRequest) -> IpcResponse {
                 IpcResponse::Ok
             }
             IpcRequest::SetLanguage { language } => {
-                let mut session = shared.session.lock().unwrap();
-                session.settings.language = language;
-                session.settings.save(&shared.settings_file)?;
+                let (hotkey, recording) = {
+                    let mut session = shared.session.lock().unwrap();
+                    session.settings.language = language;
+                    session.settings.save(&shared.settings_file)?;
+                    (session.settings.hotkey.clone(), session.recording.is_some())
+                };
+                refresh_tray(app, language, &hotkey, recording);
                 IpcResponse::Ok
             }
             IpcRequest::PurgeExpired => IpcResponse::Purged(purge(app)?),
@@ -1326,12 +1512,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     let settings_file = settings_path()?;
     let settings = Settings::load(&settings_file).unwrap_or_else(|error| {
-        eprintln!("无法读取设置：{error}");
+        eprintln!("failed to load settings: {error}");
         Settings::default()
     });
     let ring = Ring::open(ring_path()?)?;
     if let Err(error) = ring.gc(now_ms(), native::clipboard_sequence(), false) {
-        eprintln!("缓存清理失败：{error}");
+        eprintln!("cache gc failed: {error}");
     }
     app.manage(Shared {
         session: Mutex::new(Session {
@@ -1347,22 +1533,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         settings_file,
         ring,
     });
-    let wake = MenuItem::with_id(
-        app,
-        "wake",
-        format!("唤醒框选录制（{}）", settings.hotkey),
-        true,
-        None::<&str>,
-    )?;
-    let stop = MenuItem::with_id(app, "stop", "停止录制", true, None::<&str>)?;
-    let cancel = MenuItem::with_id(app, "cancel", "取消录制", true, None::<&str>)?;
-    let clear = MenuItem::with_id(app, "purge", "清理过期缓存", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&wake, &stop, &cancel, &clear, &quit])?;
+    let lang = settings.language;
+    let menu = build_tray_menu(app.handle(), lang, &settings.hotkey)?;
     let mut tray = TrayIconBuilder::with_id("clipper")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("Visual Cue")
+        .tooltip("Cue")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "wake" => queue_wake(app),
             "stop" => {
@@ -1402,16 +1578,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     tray.build(app)?;
     if let Err(error) = app.global_shortcut().register(settings.hotkey.as_str()) {
-        report(
-            app.handle(),
-            format!("无法注册快捷键 {}：{error}", settings.hotkey),
-        );
+        let message = if lang == Language::Zh {
+            format!("无法注册快捷键 {}：{error}", settings.hotkey)
+        } else {
+            format!("Failed to register hotkey {}: {error}", settings.hotkey)
+        };
+        report(app.handle(), message);
     }
     let endpoint = Endpoint::current()?;
     let handle = app.handle().clone();
     thread::spawn(move || {
         if let Err(error) = endpoint.serve(|message| request(&handle, message)) {
-            report(&handle, format!("本地连接不可用：{error}"));
+            let lang = current_language(&handle);
+            let message = if lang == Language::Zh {
+                format!("本地连接不可用：{error}")
+            } else {
+                format!("Local IPC unavailable: {error}")
+            };
+            report(&handle, message);
         }
     });
     let handle = app.handle().clone();
@@ -1431,7 +1615,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     .ring
                     .gc(now_ms(), native::clipboard_sequence(), false)
                 {
-                    eprintln!("缓存清理失败：{error}");
+                    eprintln!("cache gc failed: {error}");
                 }
                 last_gc = Instant::now();
             }
@@ -1488,7 +1672,7 @@ fn main() {
             _ => {}
         }),
         Err(error) => {
-            eprintln!("Visual Cue 守护程序无法启动：{error}");
+            eprintln!("Cue daemon failed to start: {error}");
             std::process::exit(1);
         }
     }
