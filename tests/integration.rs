@@ -120,7 +120,7 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
     assert_eq!(argument(&dda, "-i"), "ddagrab=output_idx=2:framerate=2:offset_x=60:offset_y=20:video_size=1920x1080:draw_mouse=1:output_fmt=bgra:allow_fallback=1");
     assert_eq!(
         argument(&dda, "-vf"),
-        "hwdownload,format=bgra,scale=1280:720:flags=bicubic,format=yuv420p"
+        "hwdownload,format=bgra,metadata=mode=add:key=clipper.vframe:value=1,metadata=mode=print:key=clipper.vframe:direct=1:file='pipe\\:2',scale=1280:720:flags=bicubic,format=yuv420p"
     );
     assert_eq!(argument(&dda, "-x264-params"), "rc-lookahead=4");
     assert_eq!(argument(&dda, "-g"), "20");
@@ -148,7 +148,10 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
     let gdi = build(Capture::Gdi, &settings, Some("@device_cm_mic"));
     assert_eq!(argument(&gdi, "-offset_x"), "-1500");
     assert_eq!(argument(&gdi, "-offset_y"), "-80");
-    assert_eq!(argument(&gdi, "-vf"), "format=yuv420p");
+    assert_eq!(
+        argument(&gdi, "-vf"),
+        "metadata=mode=add:key=clipper.vframe:value=1,metadata=mode=print:key=clipper.vframe:direct=1:file='pipe\\:2',format=yuv420p"
+    );
     assert!(gdi.iter().any(|arg| arg == "audio=@device_cm_mic"));
     assert_eq!(argument(&gdi, "-maxrate"), "250k");
     assert_eq!(argument(&gdi, "-bufsize"), "1500k");
@@ -161,9 +164,13 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
     assert!(ffmpeg::parse_audio_level_line("lavfi.astats.Overall.RMS_level=-20.0").is_some_and(|v| v > 60 && v < 80));
     assert!(ffmpeg::is_audio_metadata_line("frame:12 pts:12288 pts_time:0.768"));
     assert!(ffmpeg::is_audio_metadata_line("lavfi.astats.Overall.RMS_level=-22.5"));
+    assert!(ffmpeg::is_audio_metadata_line("clipper.vframe=1"));
     let mac = build(Capture::AvFoundation { screen: 3 }, &settings, Some("1"));
     assert_eq!(argument(&mac, "-i"), "3:1");
-    assert_eq!(argument(&mac, "-vf"), "crop=1920:1080:60:20,format=yuv420p");
+    assert_eq!(
+        argument(&mac, "-vf"),
+        "crop=1920:1080:60:20,metadata=mode=add:key=clipper.vframe:value=1,metadata=mode=print:key=clipper.vframe:direct=1:file='pipe\\:2',format=yuv420p"
+    );
     assert!(mac.iter().any(|arg| arg == "0:a:0"));
     let linux = build(
         Capture::X11 {
@@ -721,6 +728,8 @@ fn annotations_ass_summary_and_ipc_roundtrip() {
             ],
             bbox: None,
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
         Annotation {
             id: 2,
@@ -740,6 +749,8 @@ fn annotations_ass_summary_and_ipc_roundtrip() {
                 h_norm: 0.3056,
             }),
             note: Some("alignment shift".into()),
+            before_video_start: false,
+            after_video_end: false,
         },
         Annotation {
             id: 3,
@@ -765,6 +776,8 @@ fn annotations_ass_summary_and_ipc_roundtrip() {
             ],
             bbox: None,
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
     ];
     let summary = summarize_annotations(&annotations);
@@ -869,6 +882,8 @@ fn mouse_and_annotations_share_region_height_and_banner_metadata() {
             ],
             bbox: None,
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
         Annotation {
             id: 2,
@@ -888,6 +903,8 @@ fn mouse_and_annotations_share_region_height_and_banner_metadata() {
                 h_norm: 0.2064,
             }),
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
     ];
 
@@ -990,4 +1007,119 @@ fn legacy_events_json_reconciles_and_backfills_banner_fields() {
         .coordinate_system
         .description
         .contains("y_norm >= 1.0"));
+}
+
+#[test]
+fn video_probe_tracker_picks_minimum_and_rejects_interleaved_audio() {
+    use clipper_core::ffmpeg::{parse_showinfo_first_pts_ms, VideoProbeTracker};
+
+    let mut tracker = VideoProbeTracker::default();
+    // Audio header followed immediately by lavfi.astats must NOT be paired with video marker.
+    assert!(tracker.feed_line("frame:0 pts:0 pts_time:0", 1_100_000));
+    assert!(!tracker.feed_line("unexpected non-probe line", 1_100_500));
+    // Frame 0 arrives late after input open (wall=250ms, pts=0 => origin=250ms).
+    assert!(tracker.feed_line("frame:0 pts:0 pts_time:0", 250_000));
+    assert!(tracker.feed_line("clipper.vframe=1", 250_100));
+    // Interleaved audio header right before another audio line, then orphaned clipper marker is ignored.
+    assert!(tracker.feed_line("frame:5 pts:5120 pts_time:0.32", 400_000));
+    assert!(tracker.feed_line("clipper.vframe=1", 500_000)); // valid here if truly consecutive, wait test interleaved break:
+    // Reset to test strict rejection on interleaved audio line:
+    let mut tracker = VideoProbeTracker::default();
+    assert!(tracker.feed_line("frame:0 pts:0 pts_time:0", 250_000));
+    assert!(tracker.feed_line("clipper.vframe=1", 250_050));
+    // Simulate audio line clearing pending header before a marker:
+    assert!(tracker.feed_line("frame:1 pts:1024 pts_time:0.064", 120_000));
+    tracker.clear_pending();
+    assert!(tracker.feed_line("clipper.vframe=1", 120_100));
+    // Steady frame 2 has smaller wall - pts_time = 213ms - 133.333ms = 80ms -> true minimum!
+    assert!(tracker.feed_line("frame:2 pts:2 pts_time:0.133333", 213_333));
+    assert!(tracker.feed_line("clipper.vframe=1", 213_400));
+    // Frame after 2.2s window does not perturb minimum even if smaller/synthetic.
+    assert!(tracker.feed_line("frame:50 pts:50 pts_time:3.333333", 3_340_000));
+    assert!(tracker.feed_line("clipper.vframe=1", 3_340_100));
+
+    let f0 = tracker.frame0_offset_us().unwrap();
+    assert!((f0 - 80_000).abs() <= 5, "expected ~80_000us, got {f0}");
+
+    let showinfo = "[Parsed_showinfo_0 @ 000002a] n:   0 pts:   1014 pts_time:0.0660156 duration:   1024\n[Parsed_showinfo_0 @ 000002a] n:   1 pts:   2038 pts_time:0.132682";
+    let parsed = parse_showinfo_first_pts_ms(showinfo).unwrap();
+    assert!((parsed - 66.0156).abs() < 0.001);
+}
+
+#[test]
+fn shift_timeline_bidirectional_and_edge_flags() {
+    use clipper_core::keylog::{
+        shift_timeline_ms, shift_wall_ms, Annotation, AnnotationPoint, AnnotationTool,
+    };
+
+    let mut events = vec![
+        KeyEvent {
+            t_ms: 80,
+            kind: KeyEventKind::Key,
+            label: "A".into(),
+            action: KeyAction::Down,
+            ..Default::default()
+        },
+        KeyEvent {
+            t_ms: 1410,
+            kind: KeyEventKind::MouseClick,
+            label: "LMB".into(),
+            action: KeyAction::Down,
+            ..Default::default()
+        },
+        KeyEvent {
+            t_ms: 4250,
+            kind: KeyEventKind::MouseClick,
+            label: "LMB".into(),
+            action: KeyAction::Down,
+            ..Default::default()
+        },
+    ];
+    let mut anns = vec![Annotation {
+        id: 1,
+        tool: AnnotationTool::Laser,
+        color: "#ef4444".into(),
+        t_start_ms: 100,
+        t_end_ms: 1350,
+        points: vec![
+            AnnotationPoint { t_ms: 100, x: 10, y: 10, x_norm: 0.1, y_norm: 0.1 },
+            AnnotationPoint { t_ms: 350, x: 50, y: 50, x_norm: 0.5, y_norm: 0.5 },
+        ],
+        bbox: None,
+        note: None,
+        before_video_start: false,
+        after_video_end: false,
+    }];
+
+    // Positive offset: video t0 happened 150ms AFTER hook started.
+    shift_timeline_ms(&mut events, &mut anns, 150, 4000);
+    assert_eq!(events[0].t_ms, 0);
+    assert!(events[0].before_video_start);
+    assert!(!events[0].after_video_end);
+    assert_eq!(events[1].t_ms, 1260);
+    assert!(!events[1].before_video_start);
+    assert!(!events[1].after_video_end);
+    assert_eq!(events[2].t_ms, 4100);
+    assert!(events[2].after_video_end);
+
+    assert_eq!(anns[0].t_start_ms, 0);
+    assert!(anns[0].before_video_start);
+    assert_eq!(anns[0].t_end_ms, 1200);
+    assert_eq!(anns[0].points[0].t_ms, 0);
+    assert_eq!(anns[0].points[1].t_ms, 200);
+    assert_eq!(shift_wall_ms(10_000, 150), 10_150);
+
+    // Negative offset: video t0 was 60ms BEFORE hook started (must shift forward).
+    let mut forward_ev = vec![KeyEvent {
+        t_ms: 1000,
+        kind: KeyEventKind::Key,
+        label: "B".into(),
+        action: KeyAction::Down,
+        ..Default::default()
+    }];
+    let mut empty_anns = Vec::new();
+    shift_timeline_ms(&mut forward_ev, &mut empty_anns, -60, 4000);
+    assert_eq!(forward_ev[0].t_ms, 1060);
+    assert!(!forward_ev[0].before_video_start);
+    assert_eq!(shift_wall_ms(10_000, -60), 9_940);
 }

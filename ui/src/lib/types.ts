@@ -27,6 +27,7 @@ export type AnnotationBbox = {
 export type Annotation = {
   id: number; tool: AnnotationTool; color: string; t_start_ms: number; t_end_ms: number;
   points: AnnotationPoint[]; bbox?: AnnotationBbox; note?: string;
+  before_video_start?: boolean; after_video_end?: boolean;
 };
 export type AnnotatorContext = {
   clip_id: string; width: number; height: number; region_height?: number; banner_height_px?: number;

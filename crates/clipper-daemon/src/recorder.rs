@@ -5,8 +5,8 @@ use clipper_core::{
     geometry::{scaled_size, Monitor, PhysicalRect},
     keylog::{
         generate_annotations_ass, generate_banner_ass, normalize_annotations_for_region,
-        save_keylog, summarize_annotations, summarize_events, CoordinateSystem, KeyAction,
-        KeyEventKind, KeystrokeLog,
+        save_keylog, shift_timeline_ms, shift_wall_ms, summarize_annotations, summarize_events,
+        CoordinateSystem, KeyAction, KeyEventKind, KeystrokeLog,
     },
     now_ms,
     ring::{Clip, Ring, LEASE_MS},
@@ -44,6 +44,8 @@ struct Attempt {
     progress: Progress,
     success: bool,
     details: String,
+    spawned_at: Instant,
+    frame0_offset_us: Option<i64>,
 }
 
 impl Job {
@@ -158,8 +160,10 @@ impl Job {
             attempt = self.record(&Capture::Gdi, mkv, progress, audio)?;
         }
         let native::CaptureResult {
-            events,
+            mut events,
             mut annotations,
+            hook_started,
+            hook_started_wall_ms,
         } = key_recorder.map_or_else(
             native::CaptureResult::default,
             native::KeystrokeRecorder::finish,
@@ -182,6 +186,22 @@ impl Job {
             .progress
             .elapsed_ms
             .max(attempt.progress.frames.saturating_mul(1000) / u64::from(encoding.fps));
+        let mkv_first_pts_ms = self.probe_mkv_first_pts_ms(mkv).unwrap_or(0.0);
+        let started_at_ms = if let Some(hs) = hook_started {
+            let spawn_minus_hook_us: i64 = if attempt.spawned_at >= hs {
+                attempt.spawned_at.duration_since(hs).as_micros() as i64
+            } else {
+                -(hs.duration_since(attempt.spawned_at).as_micros() as i64)
+            };
+            let frame0_us = attempt.frame0_offset_us.unwrap_or(0);
+            let mkv_first_pts_us = (mkv_first_pts_ms * 1000.0).round() as i64;
+            let offset_ms = ((spawn_minus_hook_us + frame0_us - mkv_first_pts_us) as f64 / 1000.0)
+                .round() as i64;
+            shift_timeline_ms(&mut events, &mut annotations, offset_ms, duration_ms);
+            shift_wall_ms(hook_started_wall_ms.unwrap_or(started_at_ms), offset_ms)
+        } else {
+            started_at_ms
+        };
         let banner_height_px = if capture_any {
             ffmpeg::KEYLOG_BANNER_HEIGHT
         } else {
@@ -306,6 +326,15 @@ impl Job {
         }))
     }
 
+    fn probe_mkv_first_pts_ms(&self, mkv: &Path) -> Option<f64> {
+        let output = ffmpeg::command(&self.exe)
+            .args(ffmpeg::probe_first_video_pts_args(mkv))
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        ffmpeg::parse_showinfo_first_pts_ms(&String::from_utf8_lossy(&output.stderr))
+    }
+
     fn run_stage(&self, args: Vec<OsString>) -> io::Result<()> {
         let output = ffmpeg::command(&self.exe)
             .args(args)
@@ -341,6 +370,7 @@ impl Job {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         native::prepare_child(&mut command);
+        let spawned_at = Instant::now();
         let mut child = command.spawn()?;
         let guard = match native::attach_child(&child) {
             Ok(guard) => guard,
@@ -363,27 +393,38 @@ impl Job {
             report
         });
         let logger = thread::spawn(move || {
+            let mut probe = ffmpeg::VideoProbeTracker::default();
             let mut lines = VecDeque::with_capacity(12);
             for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
                 let text = String::from_utf8_lossy(&line);
                 let trimmed = text.trim();
+                let wall_us = Instant::now()
+                    .saturating_duration_since(spawned_at)
+                    .as_micros() as i64;
                 if let Some(level) = ffmpeg::parse_audio_level_line(trimmed) {
+                    probe.clear_pending();
                     audio(level);
                     continue;
                 }
-                if ffmpeg::is_audio_metadata_line(trimmed) {
+                if probe.feed_line(trimmed, wall_us) {
                     continue;
                 }
+                if ffmpeg::is_audio_metadata_line(trimmed) {
+                    probe.clear_pending();
+                    continue;
+                }
+                probe.clear_pending();
                 if lines.len() == 12 {
                     lines.pop_front();
                 }
                 lines.push_back(trimmed.chars().take(512).collect::<String>());
             }
-            lines
+            let details = lines
                 .into_iter()
                 .filter(|line| !line.is_empty())
                 .collect::<Vec<_>>()
-                .join(" · ")
+                .join(" · ");
+            (details, probe.frame0_offset_us())
         });
         let started = Instant::now();
         let mut stopping = None;
@@ -418,11 +459,13 @@ impl Job {
         };
         let _guard = guard;
         let progress = reader.join().unwrap_or_default();
-        let details = logger.join().unwrap_or_default();
+        let (details, frame0_offset_us) = logger.join().unwrap_or_default();
         Ok(Attempt {
             progress,
             success: status?.success(),
             details,
+            spawned_at,
+            frame0_offset_us,
         })
     }
 }

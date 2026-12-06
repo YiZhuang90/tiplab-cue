@@ -48,6 +48,10 @@ pub struct KeyEvent {
     pub inside_region: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheel_delta: Option<i16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_video_start: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_video_end: bool,
 }
 
 impl Default for KeyEventKind {
@@ -118,6 +122,10 @@ pub struct Annotation {
     pub bbox: Option<AnnotationBbox>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_video_start: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_video_end: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -217,6 +225,56 @@ pub fn reconcile_log_geometry(
     };
     log.coordinate_system = CoordinateSystem::default();
     normalize_annotations_for_region(&mut log.annotations, region_w, region_h);
+}
+
+/// Shift hook-relative `events` and `annotations` onto video time (`t_video = t_hook - offset_ms`),
+/// where `offset_ms = t0 - hook_started`. Clamps pre-start times to `0` (`before_video_start: true`)
+/// and flags events beyond `duration_ms` (`after_video_end: true`).
+pub fn shift_timeline_ms(
+    events: &mut [KeyEvent],
+    annotations: &mut [Annotation],
+    offset_ms: i64,
+    duration_ms: u64,
+) {
+    for ev in events {
+        let shifted = ev.t_ms as i64 - offset_ms;
+        if shifted < 0 {
+            ev.t_ms = 0;
+            ev.before_video_start = true;
+        } else {
+            ev.t_ms = shifted as u64;
+            if ev.t_ms > duration_ms {
+                ev.after_video_end = true;
+            }
+        }
+    }
+    for ann in annotations {
+        let s = ann.t_start_ms as i64 - offset_ms;
+        let e = ann.t_end_ms as i64 - offset_ms;
+        if s < 0 {
+            ann.t_start_ms = 0;
+            ann.before_video_start = true;
+        } else {
+            ann.t_start_ms = s as u64;
+        }
+        if e < 0 {
+            ann.t_end_ms = 0;
+            ann.before_video_start = true;
+        } else {
+            ann.t_end_ms = e as u64;
+        }
+        if ann.t_start_ms > duration_ms {
+            ann.after_video_end = true;
+        }
+        for pt in &mut ann.points {
+            pt.t_ms = (pt.t_ms as i64 - offset_ms).max(0) as u64;
+        }
+    }
+}
+
+/// Convert `hook_started` wall clock (ms) to the wall clock at `t0` (`hook_wall_ms + offset_ms`).
+pub fn shift_wall_ms(hook_started_wall_ms: u64, offset_ms: i64) -> u64 {
+    (hook_started_wall_ms as i64 + offset_ms).max(0) as u64
 }
 
 pub fn summarize_annotations(annotations: &[Annotation]) -> Vec<String> {

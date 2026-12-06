@@ -25,6 +25,8 @@ pub struct InputCaptureConfig {
 pub struct CaptureResult {
     pub events: Vec<clipper_core::keylog::KeyEvent>,
     pub annotations: Vec<clipper_core::keylog::Annotation>,
+    pub hook_started: Option<std::time::Instant>,
+    pub hook_started_wall_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug)]

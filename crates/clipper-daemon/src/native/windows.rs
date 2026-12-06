@@ -447,6 +447,7 @@ mod keyhook {
 
     struct ActiveHook {
         started: Instant,
+        started_wall_ms: u64,
         capture_keyboard: bool,
         capture_mouse: bool,
         live_laser: bool,
@@ -1074,6 +1075,8 @@ mod keyhook {
                 points: vec![point],
                 bbox: None,
                 note: Some("live_alt_laser".into()),
+                before_video_start: false,
+                after_video_end: false,
             });
             if !force_start {
                 active.alt_laser_used = true;
@@ -1317,6 +1320,7 @@ mod keyhook {
                                                     y_norm,
                                                     inside_region: Some(inside),
                                                     wheel_delta: None,
+                                                    ..Default::default()
                                                 });
                                             }
                                         }
@@ -1347,6 +1351,7 @@ mod keyhook {
                                                     y_norm,
                                                     inside_region: Some(inside),
                                                     wheel_delta: None,
+                                                    ..Default::default()
                                                 });
                                             }
                                         }
@@ -1381,6 +1386,7 @@ mod keyhook {
                                         y_norm,
                                         inside_region: Some(inside),
                                         wheel_delta: Some(delta),
+                                        ..Default::default()
                                     });
                                 }
                             }
@@ -1432,6 +1438,7 @@ mod keyhook {
                 let mut guard = active_cell().lock().unwrap();
                 *guard = Some(ActiveHook {
                     started: Instant::now(),
+                    started_wall_ms: clipper_core::now_ms(),
                     capture_keyboard: config.capture_keyboard,
                     capture_mouse: config.capture_mouse,
                     live_laser: config.live_laser,
@@ -1504,6 +1511,10 @@ mod keyhook {
                 } else {
                     ptr::null_mut()
                 };
+                if let Some(active) = active_cell().lock().unwrap().as_mut() {
+                    active.started = Instant::now();
+                    active.started_wall_ms = clipper_core::now_ms();
+                }
                 let _ = tx.send(Ok(tid));
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
@@ -1566,6 +1577,8 @@ mod keyhook {
                         finalize_laser_stroke(&mut a, end_ms);
                     }
                     CaptureResult {
+                        hook_started: Some(a.started),
+                        hook_started_wall_ms: Some(a.started_wall_ms),
                         events: a.events,
                         annotations: a.completed_annotations,
                     }

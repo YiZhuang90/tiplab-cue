@@ -12,6 +12,7 @@ use std::{
 };
 
 pub const KEYLOG_BANNER_HEIGHT: u32 = 76;
+pub const VIDEO_PROBE_KEY: &str = "clipper.vframe";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Capture {
@@ -226,6 +227,9 @@ pub fn recording_args(
             Capture::AvFoundation { .. } => {}
         }
     }
+    filter.push(format!(
+        "metadata=mode=add:key={VIDEO_PROBE_KEY}:value=1,metadata=mode=print:key={VIDEO_PROBE_KEY}:direct=1:file='pipe\\:2'"
+    ));
     if (width, height) != (rect.width, rect.height) {
         filter.push(format!("scale={width}:{height}:flags=bicubic"));
     }
@@ -420,10 +424,107 @@ pub fn parse_audio_level_line(line: &str) -> Option<u8> {
     Some((normalized * 100.0).round() as u8)
 }
 
+pub fn parse_metadata_frame_header(line: &str) -> Option<(u64, f64)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("frame:") {
+        return None;
+    }
+    let frame_no = trimmed
+        .split_whitespace()
+        .next()?
+        .strip_prefix("frame:")?
+        .parse::<u64>()
+        .ok()?;
+    let pts_str = trimmed
+        .split_whitespace()
+        .find_map(|tok| tok.strip_prefix("pts_time:"))?;
+    let pts_sec = pts_str.parse::<f64>().ok()?;
+    pts_sec.is_finite().then_some((frame_no, pts_sec))
+}
+
+pub fn is_video_probe_marker(line: &str) -> bool {
+    line.trim() == "clipper.vframe=1"
+}
+
 pub fn is_audio_metadata_line(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.starts_with("lavfi.astats.")
+        || is_video_probe_marker(trimmed)
         || (trimmed.starts_with("frame:") && trimmed.contains("pts_time:"))
+}
+
+/// Tracks live FFmpeg `metadata=print` lines on stderr to estimate the wall-clock offset
+/// of video frame 0 relative to process spawn using `min(wall - pts_time)` over the first ~2s.
+#[derive(Clone, Debug, Default)]
+pub struct VideoProbeTracker {
+    pending_header: Option<(u64, f64, i64)>,
+    first_filter_pts_us: Option<i64>,
+    min_origin_us: Option<i64>,
+    sample_count: usize,
+}
+
+impl VideoProbeTracker {
+    pub fn clear_pending(&mut self) {
+        self.pending_header = None;
+    }
+
+    /// Feed a trimmed stderr line captured at `wall_us_rel` microseconds after `spawn`.
+    /// Returns `true` if the line is a metadata probe line that should not enter error logs.
+    pub fn feed_line(&mut self, line: &str, wall_us_rel: i64) -> bool {
+        if let Some((frame_no, pts_sec)) = parse_metadata_frame_header(line) {
+            self.pending_header = Some((frame_no, pts_sec, wall_us_rel));
+            return true;
+        }
+        if is_video_probe_marker(line) {
+            if let Some((_frame_no, pts_sec, hdr_wall_us)) = self.pending_header.take() {
+                let pts_us = (pts_sec * 1_000_000.0).round() as i64;
+                if self.first_filter_pts_us.is_none() {
+                    self.first_filter_pts_us = Some(pts_us);
+                }
+                if pts_sec <= 2.2 || self.sample_count < 2 {
+                    let candidate = hdr_wall_us - pts_us;
+                    self.min_origin_us =
+                        Some(self.min_origin_us.map_or(candidate, |prev| prev.min(candidate)));
+                    self.sample_count += 1;
+                }
+            }
+            return true;
+        }
+        self.pending_header = None;
+        false
+    }
+
+    /// Wall-clock offset (microseconds from `spawn`) of the first captured video frame.
+    pub fn frame0_offset_us(&self) -> Option<i64> {
+        self.min_origin_us
+            .map(|origin| origin + self.first_filter_pts_us.unwrap_or(0))
+    }
+}
+
+pub fn probe_first_video_pts_args(input: &Path) -> Vec<OsString> {
+    let mut command = args(["-hide_banner", "-loglevel", "info", "-i"]);
+    command.push(input.into());
+    command.extend(args([
+        "-map", "0:v:0", "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-",
+    ]));
+    command
+}
+
+pub fn parse_showinfo_first_pts_ms(log: &str) -> Option<f64> {
+    for line in log.lines() {
+        if !line.contains("Parsed_showinfo") {
+            continue;
+        }
+        if let Some(pts_sec) = line
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix("pts_time:"))
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
+            return Some(pts_sec * 1000.0);
+        }
+    }
+    None
 }
 
 pub fn poster_args(input: &Path, output: &Path) -> Vec<OsString> {

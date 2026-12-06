@@ -1,7 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod native;
-mod recorder;
+use clipper_daemon::{native, recorder};
 
 use clipper_core::{
     config::{settings_path, Language, Settings},
