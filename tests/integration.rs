@@ -122,6 +122,7 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
         argument(&dda, "-vf"),
         "hwdownload,format=bgra,metadata=mode=add:key=clipper.vframe:value=1,metadata=mode=print:key=clipper.vframe:direct=1:file='pipe\\:2',scale=1280:720:flags=bicubic,format=yuv420p"
     );
+    assert_eq!(argument(&dda, "-bf"), "2");
     assert_eq!(argument(&dda, "-x264-params"), "rc-lookahead=4");
     assert_eq!(argument(&dda, "-g"), "20");
     assert_eq!(argument(&dda, "-crf"), "30");
@@ -162,6 +163,11 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
     );
     assert!(dda_with_mic.windows(2).any(|w| w[0] == "-map" && w[1] == "0:a:0"));
     assert!(dda_with_mic.windows(2).any(|w| w[0] == "-map" && w[1] == "1:v:0"));
+    assert_eq!(argument(&dda_with_mic, "-bf"), "0");
+    assert_eq!(
+        argument(&dda_with_mic, "-x264-params"),
+        "rc-lookahead=0:sync-lookahead=0"
+    );
 
     settings.preset = Preset::Custom;
     settings.custom.max_bitrate_kbps = Some(250);

@@ -288,6 +288,13 @@ pub fn recording_args(
     } else {
         command.push("-an".into());
     }
+    // Zero x264 lookahead/B-frames when recording a live mic so FFmpeg's scheduler does
+    // not stall pulling dshow audio behind a 2s video lookahead buffer or drop tail audio.
+    let (bframes, x264_params) = if mic.is_some() {
+        ("0", "rc-lookahead=0:sync-lookahead=0".to_string())
+    } else {
+        ("2", format!("rc-lookahead={}", (u32::from(encoding.fps) * 2).max(2)))
+    };
     command.extend(args([
         "-fps_mode",
         "cfr",
@@ -300,11 +307,11 @@ pub fn recording_args(
         "-g",
         &(u32::from(encoding.fps) * 10).to_string(),
         "-bf",
-        "2",
+        bframes,
         "-threads",
         "2",
         "-x264-params",
-        &format!("rc-lookahead={}", (u32::from(encoding.fps) * 2).max(2)),
+        &x264_params,
     ]));
     if let Some(rate) = encoding.max_bitrate_kbps {
         command.extend(args([

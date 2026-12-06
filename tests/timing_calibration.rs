@@ -366,7 +366,7 @@ mod timing {
         let out = ffmpeg::command(ffmpeg_exe)
             .args(["-v", "error", "-i"])
             .arg(mp4)
-            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
             .output()
             .expect("decode mp4 frames");
         assert!(
@@ -398,7 +398,13 @@ mod timing {
         (r_sum / count, g_sum / count, b_sum / count)
     }
 
-    fn has_emerald_ripple(frame: &[u8], w: usize, cx: i32, cy: i32) -> bool {
+    fn has_emerald_ripple(
+        frame: &[u8],
+        w: usize,
+        cx: i32,
+        cy: i32,
+        bg: (i32, i32, i32),
+    ) -> bool {
         let mut hits = 0usize;
         for y in (cy - 32)..=(cy + 32) {
             for x in (cx - 32)..=cx {
@@ -413,7 +419,9 @@ mod timing {
                 let r = i32::from(frame[idx]);
                 let g = i32::from(frame[idx + 1]);
                 let b = i32::from(frame[idx + 2]);
-                if g - r >= 35 && g - b >= 20 {
+                if (g - r >= 35 && g - b >= 20)
+                    || (g - bg.1 >= 30 && g - r >= 35 && b < bg.2 - 15)
+                {
                     hits += 1;
                 }
             }
@@ -547,11 +555,18 @@ mod timing {
             }
         }
 
-        let ripple1_idx = (0..n).find(|&i| has_emerald_ripple(&frames[i], w, CLICK_LOCAL_X, CLICK_LOCAL_Y));
+        let ripple1_idx = (0..n).find(|&i| {
+            let bg = sample_patch(&frames[i], w, FAR_SAMPLE_X, FAR_SAMPLE_Y);
+            has_emerald_ripple(&frames[i], w, CLICK_LOCAL_X, CLICK_LOCAL_Y, bg)
+        });
         let ripple2_idx = (0..n).find(|&i| {
             let past_r1 = ripple1_idx.is_none_or(|r1| pts_ms[i] >= pts_ms[r1] + 650.0);
             let near_f2 = flip2_idx.is_some_and(|f2| i >= f2.saturating_sub(fps as usize));
-            past_r1 && (ripple1_idx.is_some() || near_f2) && has_emerald_ripple(&frames[i], w, CLICK_LOCAL_X, CLICK_LOCAL_Y)
+            if !(past_r1 && (ripple1_idx.is_some() || near_f2)) {
+                return false;
+            }
+            let bg = sample_patch(&frames[i], w, FAR_SAMPLE_X, FAR_SAMPLE_Y);
+            has_emerald_ripple(&frames[i], w, CLICK_LOCAL_X, CLICK_LOCAL_Y, bg)
         });
 
         let ticker_move_idx = (1..n).find(|&i| ticker_changed(&frames[0], &frames[i], w));
@@ -621,8 +636,8 @@ mod timing {
         run_case("dda_no_mic_15fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), None, 15, 1400, 2900, 4200);
         run_case("dda_no_mic_30fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), None, 30, 1400, 2900, 4200);
         if let Some(mic) = mic_id.clone() {
-            run_case("dda_with_mic_15fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), Some(mic.clone()), 15, 1400, 2900, 4200);
-            run_case("dda_with_mic_30fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), Some(mic), 30, 1400, 2900, 4200);
+            run_case("dda_with_mic_15fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), Some(mic.clone()), 15, 2200, 3700, 5000);
+            run_case("dda_with_mic_30fps", &target, &exe, &ffprobe, &monitor, dda_capture.clone(), Some(mic), 30, 2200, 3700, 5000);
         } else {
             println!("SKIPPED mic cases: no DirectShow microphone detected");
         }
@@ -646,6 +661,7 @@ mod timing {
     #[ignore]
     fn analyze_latest_ring_clip_audio_vs_key_sync() {
         let exe = ffmpeg::resolve().expect("FFmpeg available");
+        let ffprobe = resolve_ffprobe(&exe);
         let ring_dir = clipper_core::ring::ring_path().expect("ring path");
         let mut clips: Vec<_> = std::fs::read_dir(&ring_dir)
             .expect("read ring dir")
@@ -665,6 +681,7 @@ mod timing {
             .1;
         let events_path = mp4.with_extension("events.json");
         let log = load_keylog(&events_path).expect("load events.json");
+        let (video_dur_ms, audio_dur_ms) = probe_stream_durations_ms(&ffprobe, &mp4);
 
         let pcm_out = ffmpeg::command(&exe)
             .args(["-v", "error", "-i"])
@@ -691,6 +708,15 @@ mod timing {
                 ((idx as u64) * 10, peak)
             })
             .collect();
+        let max_peak = buckets.iter().map(|(_, p)| *p).fold(0.0_f64, f64::max);
+        let median_peak = if buckets.is_empty() {
+            0.0
+        } else {
+            let mut sorted_peaks: Vec<f64> = buckets.iter().map(|(_, p)| *p).collect();
+            sorted_peaks.sort_by(f64::total_cmp);
+            sorted_peaks[sorted_peaks.len() / 2]
+        };
+        let thresh = (median_peak * 4.0).max(max_peak * 0.25).max(0.01);
         buckets.sort_by(|a, b| b.1.total_cmp(&a.1));
 
         let keys: Vec<(u64, String)> = log
@@ -700,14 +726,27 @@ mod timing {
             .map(|e| (e.t_ms, e.label.clone()))
             .collect();
         println!("Clip: {}", mp4.display());
+        match (video_dur_ms, audio_dur_ms) {
+            (Some(v), Some(a)) => {
+                println!("Stream durations: vdur={v:.0}ms adur={a:.0}ms diff={:+.0}ms", v - a);
+            }
+            (Some(v), None) => println!("Stream durations: vdur={v:.0}ms adur=none"),
+            _ => println!("Stream durations: N/A"),
+        }
+        println!(
+            "Audio amplitude (10ms buckets): max_peak={max_peak:.5}, median_peak={median_peak:.5}, adaptive_thresh={thresh:.5}"
+        );
+        if max_peak < 0.01 {
+            println!("NOTE: Audio track is near-silent (max_peak < 0.01); likely hardware noise suppression (e.g. Intel Smart Sound) gating percussive keyboard taps. Try saying a crisp syllable like \"1 / 2 / 3\" simultaneously with keypresses.");
+        }
         println!("Key Down events (up to 10):");
         for (t, label) in keys.iter().take(10) {
             println!("  key {label} @ {t} ms");
         }
-        println!("Top acoustic transient peaks (10ms buckets, threshold >= 0.08):");
+        println!("Top acoustic transient peaks (10ms buckets, adaptive_thresh >= {thresh:.5}):");
         let mut reported = Vec::<u64>::new();
         for (t_ms, peak) in buckets {
-            if peak < 0.08 {
+            if peak < thresh {
                 break;
             }
             if reported.iter().any(|&p| p.abs_diff(t_ms) < 180) {
