@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.svg" width="84" height="84" alt="Visual Cue logo" />
+  <img src="assets/logo.svg" width="84" height="84" alt="Cue logo" />
 </p>
 
-<h1 align="center">Visual Cue</h1>
+<h1 align="center">Cue</h1>
 
 <p align="center">
   <strong>Show it. Don't spell it.</strong><br/>
@@ -11,7 +11,7 @@
 
 <p align="center">
   The multimodal input layer for AI agents — talk to your agent like a boss over any app on your screen.<br/>
-  Hotkey-triggered region capture turns <strong>pointing (live <code>Alt</code> laser), speaking (voice), screen state (video), and physical inputs (keyboard &amp; mouse)</strong> into tiny MP4s and structured JSON cues delivered straight to Antigravity.
+  Hotkey-triggered region capture turns <strong>vision (video), voice (audio), pointing (live <code>Alt</code> laser), and physical events (keyboard &amp; mouse)</strong> into tiny MP4s and structured JSON cues delivered straight to Antigravity.
 </p>
 
 <p align="center">
@@ -81,15 +81,15 @@ Think about how a great boss works with an expert sitting beside them. A boss ra
 - **Pointing right at the screen** (*"Look at this edge here—this transition jumps when I hover."*)
 - **Speaking out loud while demonstrating** (*"When I hold Shift and scroll here, nothing triggers."*)
 - **Freezing the moment & circling what matters** (*"Stop right on that frame—box this panel, draw an arrow there."*)
-- **Handing over a concrete visual cue** instead of writing a 400-word ticket.
+- **Handing over a concrete multimodal cue** instead of writing a 400-word ticket.
 
-**Visual Cue** turns any screen into your agent's native canvas: zero jargon translation required, zero workflow interruption, and maximum context per token.
+**Cue** turns any screen into your agent's native canvas: zero jargon translation required, zero workflow interruption, and maximum context per token.
 
 ---
 
 ## How
 
-Visual Cue sits cleanly between human perception and any multimodal AI agent as a **domain-agnostic OS-level input layer**:
+Cue sits cleanly between human perception and any multimodal AI agent as a **domain-agnostic OS-level input layer** combining four synchronized channels (**vision**, **voice**, **pointing**, and **keyboard/mouse events**):
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -99,8 +99,8 @@ Visual Cue sits cleanly between human perception and any multimodal AI agent as 
                                      │ Ctrl+Shift+Y · Zero Focus Loss
                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  2. VISUAL CUE — OS-Level Multimodal Input Layer (Domain-Agnostic)      │
-│     Tiny MP4 + Signed Relative .events.json + Vector Box/Arrow Marks    │
+│  2. CUE — OS-Level Multimodal Input Layer (Domain-Agnostic)             │
+│     Vision (MP4) + Voice + Pointing (#id Marks) + Events (.events.json) │
 └────────────────────────────────────┬────────────────────────────────────┘
                                      │ MCP Stdio (10 Tools) + CF_HDROP
                                      ▼
@@ -112,7 +112,7 @@ Visual Cue sits cleanly between human perception and any multimodal AI agent as 
 
 Every natural boss gesture you already make at your monitor maps to an unambiguous visual and structured cue:
 
-| How a Boss Communicates | Real-World Bottleneck with Plain Prompts / Normal Recorders | How Visual Cue Simulates It for Your Agent |
+| How a Boss Communicates | Real-World Bottleneck with Plain Prompts / Normal Recorders | How Cue Simulates It for Your Agent |
 | :--- | :--- | :--- |
 | 👉 **"Look right here on the screen"** | Typing coordinates or saying *"the second icon near the top right"* is ambiguous; normal live drawing steals focus/clicks from the app. | **Live `Alt`-Hold Laser Pen (During Recording)** — Hold `Alt` while recording (Windows) to project a 60fps glowing red fading laser trail (`1250ms` decay) directly over your target without stealing focus or mouse clicks (`WS_EX_TRANSPARENT` + `WDA_EXCLUDEFROMCAPTURE` + safe menu-bar suppression), then burns crisp vector trails into the MP4 & JSON. |
 | 🗣️ **"Watch what happens when I talk & trigger it"** | Switching to a recorder app collapses hover/dropdown states; silent video still forces you to type intent; wrong mic selection ruins takes. | **Focused Region + Voice + Live VU Meter** — `Ctrl+Shift+Y` restores focus back to your target window before recording starts (`WDA_EXCLUDEFROMCAPTURE` green borders), captures `16 kHz` mono AAC voice alongside a live 10-segment dB VU meter in the HUD. |
@@ -125,7 +125,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 
 ## What
 
-**Visual Cue** (`v0.2.0`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
+**Cue** (`v0.2.0`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
 
 ### Core Capabilities
 
@@ -185,7 +185,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\deploy_and_refresh.ps1
 
 ## What Your Agent Receives (`.events.json`)
 
-When keyboard/mouse capture or laser annotations are present, Visual Cue writes `<clip_id>.events.json` alongside `<clip_id>.mp4` and places both onto your clipboard:
+When keyboard/mouse capture or laser annotations are present, Cue writes `<clip_id>.events.json` alongside `<clip_id>.mp4` and places both onto your clipboard:
 
 ```json
 {
@@ -223,7 +223,7 @@ When keyboard/mouse capture or laser annotations are present, Visual Cue writes 
 
 ## Bundled Plugin Components
 
-- **`plugin.json`** — Antigravity plugin manifest (`displayName: "Visual Cue"`).
+- **`plugin.json`** — Antigravity plugin manifest (`displayName: "Cue"`).
 - **`mcp_config.json`** — Launches [`scripts/mcp-launcher.ps1`](scripts/mcp-launcher.ps1) via `powershell.exe` so `${PLUGIN_ROOT}` expands in `args`/`env`.
 - **`rules/AGENTS.md`** — Always-on rule instructing the agent to auto-pair pasted `<uuid>.mp4` attachments with `%LOCALAPPDATA%\llm-clipper\ring\<uuid>.events.json`.
 - **`skills/llm-clipper/SKILL.md`** — Workflow instructions for `get_latest_clip`, `wake_clipper_overlay`, `open_clipper`, and multimodal video + events synthesis.
@@ -288,7 +288,7 @@ agy plugin validate --strict .
   <img src="https://img.shields.io/badge/macOS-Planned-52525b?style=flat" alt="macOS (Planned)" />
 </p>
 
-Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Visual Cue** ships first for **Antigravity on Windows**, and will next expand outward across agent harnesses and macOS:
+Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Cue** ships first for **Antigravity on Windows**, and will next expand outward across agent harnesses and macOS:
 
 - ✅ **Current (`v0.2.0` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
 - 🔜 **Multi-Harness Expansion**: Package standalone binaries + generic MCP / `SKILL.md` adapters for other AI coding harnesses (Claude Code, Cursor, Codex, etc.).

@@ -1,12 +1,12 @@
 {
   "name": "llm-clipper",
-  "displayName": "Visual Cue",
-  "description": "Visual Cue: Show it. Don't spell it. Zero jargon, precise capture, rich context — OS-level multimodal input layer for Antigravity.",
+  "displayName": "Cue",
+  "description": "Cue: Show it. Don't spell it. Zero jargon, precise capture, rich context — OS-level multimodal input layer (vision, voice, pointing, and keyboard/mouse events) for Antigravity.",
   "version": "0.2.0",
   "homepage": "https://cue.tiplab.org",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Open the Visual Cue panel",
+    "Open the Cue panel",
     "Review my latest recording",
     "Wake the capture overlay"
   ]
