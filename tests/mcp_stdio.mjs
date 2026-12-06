@@ -41,7 +41,7 @@ try {
   const keysPath = join(ring, `${clipId}.keys.json`);
   const clip = {
     clip_id: clipId, mp4_path: mp4, poster_path: poster, created_at_ms: now, last_accessed_at_ms: now,
-    expires_at_ms: now + 1_800_000, duration_ms: 1234, width: 1280, height: 720, fps: 2,
+    expires_at_ms: now + 1_800_000, duration_ms: 1234, width: 1280, height: 796, banner_height_px: 76, fps: 2,
     size_bytes: 4, has_audio: false, has_keystrokes: true, keystroke_count: 2, saved_path: null, clipboard_seq: null,
   };
   writeFileSync(mp4, 'test');
@@ -81,6 +81,9 @@ try {
   assert.equal(open.structuredContent.online, false);
   assert.equal(open.structuredContent.clips[0].poster, 'data:image/jpeg;base64,/9j/2Q==');
   assert.equal(latest.structuredContent.clips[0].mp4_path, mp4);
+  assert.equal(latest.structuredContent.clips[0].height, 796);
+  assert.equal(latest.structuredContent.clips[0].region_height, 720);
+  assert.equal(latest.structuredContent.clips[0].banner_height_px, 76);
   assert.match(latest.structuredContent.clips[0].keystrokes_summary, /Ctrl\+S/);
   assert.match(latest.content[0].text, /read_file/);
   assert.match(latest.content[0].text, /Keystrokes:/);

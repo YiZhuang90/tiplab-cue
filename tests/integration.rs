@@ -236,6 +236,7 @@ fn put(ring: &Ring, created: u64, expires: u64, clipboard_seq: Option<u64>) -> C
         has_mouse_events: false,
         mouse_event_count: 0,
         annotation_count: 0,
+        banner_height_px: 0,
         saved_path: None,
         clipboard_seq,
     };
@@ -540,6 +541,10 @@ fn keylog_summarizer_gc_and_companion_save() {
         capture_mouse: true,
         video_width: 640,
         video_height: 360,
+        encoded_width: 640,
+        encoded_height: 436,
+        banner_height_px: 76,
+        banner_position: "bottom".into(),
         coordinate_system: CoordinateSystem::default(),
         events,
         summary_lines: summary,
@@ -819,4 +824,170 @@ fn annotations_ass_summary_and_ipc_roundtrip() {
     assert!(!vf2.contains("pad=iw:ih+76"));
     assert!(vf2.starts_with("fps=10,ass=filename="));
     assert!(vf2.ends_with(",format=yuv420p"));
+}
+
+#[test]
+fn mouse_and_annotations_share_region_height_and_banner_metadata() {
+    use clipper_core::keylog::{
+        generate_annotations_ass, normalize_annotations_for_region, normalize_ratio,
+        Annotation, AnnotationBbox, AnnotationPoint, AnnotationTool,
+    };
+    let region_w = 640u32;
+    let region_h = 360u32;
+    let banner_h = ffmpeg::KEYLOG_BANNER_HEIGHT;
+    let encoded_h = region_h + banner_h;
+    assert_eq!(banner_h, 76);
+
+    let px = 320i32;
+    let py = 180i32;
+    let mouse_y_norm = normalize_ratio(py, region_h);
+    assert_eq!(mouse_y_norm, 0.5);
+
+    // Deliberately pre-fill stale encoded_height-divided ratios & banner-zone point.
+    let mut anns = vec![
+        Annotation {
+            id: 1,
+            tool: AnnotationTool::Laser,
+            color: "#ef4444".into(),
+            t_start_ms: 100,
+            t_end_ms: 1350,
+            points: vec![
+                AnnotationPoint {
+                    t_ms: 100,
+                    x: px,
+                    y: py,
+                    x_norm: 0.9999,
+                    y_norm: (f64::from(py) / f64::from(encoded_h)) as f32,
+                },
+                AnnotationPoint {
+                    t_ms: 250,
+                    x: px,
+                    y: 398,
+                    x_norm: 0.1111,
+                    y_norm: 0.2222,
+                },
+            ],
+            bbox: None,
+            note: None,
+        },
+        Annotation {
+            id: 2,
+            tool: AnnotationTool::Rect,
+            color: "#f59e0b".into(),
+            t_start_ms: 400,
+            t_end_ms: 2400,
+            points: vec![],
+            bbox: Some(AnnotationBbox {
+                x: 160,
+                y: py,
+                width: 320,
+                height: 90,
+                x_norm: 0.999,
+                y_norm: 0.4128,
+                w_norm: 0.999,
+                h_norm: 0.2064,
+            }),
+            note: None,
+        },
+    ];
+
+    normalize_annotations_for_region(&mut anns, region_w, region_h);
+    let after_once = anns.clone();
+    // Idempotency check: second call must produce identical output.
+    normalize_annotations_for_region(&mut anns, region_w, region_h);
+    assert_eq!(anns, after_once);
+
+    // Mouse and laser & rect at the exact same pixel y=180 have identical y_norm=0.5.
+    assert_eq!(anns[0].points[0].x_norm, 0.5);
+    assert_eq!(anns[0].points[0].y_norm, mouse_y_norm);
+    // Point inside bottom keylog banner zone preserves y_norm >= 1.0.
+    assert!(anns[0].points[1].y_norm > 1.0);
+    assert_eq!(anns[0].points[1].y_norm, normalize_ratio(398, region_h));
+    // Box bbox recomputed strictly from integer pixels against region_h.
+    let b = anns[1].bbox.as_ref().unwrap();
+    assert_eq!(b.y_norm, mouse_y_norm);
+    assert_eq!(b.h_norm, 0.25);
+
+    // ASS PlayResY must still use encoded_h so banner padding does not stretch overlays.
+    let ass = generate_annotations_ass(&anns, region_w, encoded_h, 3000);
+    assert!(ass.contains(&format!("PlayResY: {encoded_h}")));
+
+    // Clip metadata consistency with and without banner.
+    let clip_banner = Clip {
+        clip_id: "c1".into(),
+        mp4_path: std::path::PathBuf::from("c1.mp4"),
+        poster_path: std::path::PathBuf::from("c1.jpg"),
+        created_at_ms: 1,
+        last_accessed_at_ms: 1,
+        expires_at_ms: 2,
+        duration_ms: 1000,
+        width: region_w,
+        height: encoded_h,
+        fps: 10,
+        size_bytes: 10,
+        has_audio: false,
+        has_keystrokes: true,
+        keystroke_count: 1,
+        has_mouse_events: false,
+        mouse_event_count: 0,
+        annotation_count: 2,
+        banner_height_px: banner_h,
+        saved_path: None,
+        clipboard_seq: None,
+    };
+    assert_eq!(clip_banner.region_height(), region_h);
+    let mut clip_no_banner = clip_banner;
+    clip_no_banner.height = region_h;
+    clip_no_banner.banner_height_px = 0;
+    assert_eq!(clip_no_banner.region_height(), region_h);
+}
+
+#[test]
+fn legacy_events_json_reconciles_and_backfills_banner_fields() {
+    use clipper_core::keylog::{load_keylog, reconcile_log_geometry, save_keylog};
+    let temp = tempfile::tempdir().unwrap();
+    let legacy_path = temp.path().join("legacy.events.json");
+    // Legacy events.json missing encoded_width/encoded_height/banner_height_px/banner_position
+    // and carrying old encoded_height-divided y_norm (180 / 436 = 0.4128).
+    let legacy_json = r##"{
+      "clip_id": "legacy-1",
+      "started_at_ms": 100,
+      "capture_keyboard": true,
+      "capture_mouse": true,
+      "video_width": 640,
+      "video_height": 360,
+      "events": [],
+      "summary_lines": [],
+      "annotations": [
+        {
+          "id": 1,
+          "tool": "laser",
+          "color": "#ef4444",
+          "t_start_ms": 100,
+          "t_end_ms": 1350,
+          "points": [{ "t_ms": 100, "x": 320, "y": 180, "x_norm": 0.5, "y_norm": 0.4128 }]
+        }
+      ]
+    }"##;
+    fs::write(&legacy_path, legacy_json).unwrap();
+    let mut log = load_keylog(&legacy_path).unwrap();
+    assert_eq!(log.encoded_height, 0);
+    assert_eq!(log.banner_height_px, 0);
+    assert_eq!(log.banner_position, "");
+
+    reconcile_log_geometry(&mut log, 640, 436, 76);
+    save_keylog(&log, &legacy_path).unwrap();
+
+    let reloaded = load_keylog(&legacy_path).unwrap();
+    assert_eq!(reloaded.video_width, 640);
+    assert_eq!(reloaded.video_height, 360);
+    assert_eq!(reloaded.encoded_width, 640);
+    assert_eq!(reloaded.encoded_height, 436);
+    assert_eq!(reloaded.banner_height_px, 76);
+    assert_eq!(reloaded.banner_position, "bottom");
+    assert_eq!(reloaded.annotations[0].points[0].y_norm, 0.5);
+    assert!(reloaded
+        .coordinate_system
+        .description
+        .contains("y_norm >= 1.0"));
 }

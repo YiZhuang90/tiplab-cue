@@ -70,9 +70,9 @@ impl Default for CoordinateSystem {
         Self {
             kind: "relative_to_recording_region".into(),
             origin: "top_left_of_recording_region".into(),
-            units: "encoded_video_pixels_and_normalized_ratio".into(),
+            units: "recording_region_pixels_and_normalized_ratio".into(),
             outside_region_allowed: true,
-            description: "Mouse x and y are signed coordinates relative to the top-left (0, 0) of the recorded video region (NOT absolute screen coordinates). Negative x/y or values >= video_width/video_height indicate clicks outside the recorded region (inside_region: false). x_norm and y_norm are signed ratios (x / video_width, y / video_height).".into(),
+            description: "All (x, y) coordinates in events and annotations are signed pixels relative to the top-left (0, 0) of the recorded video region (NOT absolute screen coordinates). All normalized ratios (x_norm, y_norm, w_norm, h_norm) divide by the recording region dimensions (video_width, video_height). Negative values or x >= video_width / y >= video_height indicate events outside the recording region (inside_region: false). When a bottom keylog banner is attached (banner_height_px > 0, banner_position: \"bottom\"), encoded_height = video_height + banner_height_px; annotations placed inside the banner band intentionally have y >= video_height and y_norm >= 1.0.".into(),
         }
     }
 }
@@ -133,11 +133,90 @@ pub struct KeystrokeLog {
     #[serde(default)]
     pub video_height: u32,
     #[serde(default)]
+    pub encoded_width: u32,
+    #[serde(default)]
+    pub encoded_height: u32,
+    #[serde(default)]
+    pub banner_height_px: u32,
+    #[serde(default)]
+    pub banner_position: String,
+    #[serde(default)]
     pub coordinate_system: CoordinateSystem,
     pub events: Vec<KeyEvent>,
     pub summary_lines: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
+}
+
+/// Normalize a signed pixel coordinate or extent by the recording region dimension.
+pub fn normalize_ratio(value: i32, extent: u32) -> f32 {
+    if extent == 0 {
+        return 0.0;
+    }
+    (((f64::from(value) / f64::from(extent)) * 10_000.0).round() / 10_000.0) as f32
+}
+
+/// Recompute all annotation normalized ratios strictly from integer pixel coordinates
+/// relative to `(region_w, region_h)`. Never rescales existing `*_norm` values.
+pub fn normalize_annotations_for_region(annotations: &mut [Annotation], region_w: u32, region_h: u32) {
+    for ann in annotations {
+        for pt in &mut ann.points {
+            pt.x_norm = normalize_ratio(pt.x, region_w);
+            pt.y_norm = normalize_ratio(pt.y, region_h);
+        }
+        if let Some(b) = &mut ann.bbox {
+            b.x_norm = normalize_ratio(b.x, region_w);
+            b.y_norm = normalize_ratio(b.y, region_h);
+            b.w_norm = normalize_ratio(b.width, region_w);
+            b.h_norm = normalize_ratio(b.height, region_h);
+        }
+    }
+}
+
+/// Backfill encoding/banner geometry metadata on a `KeystrokeLog` (including legacy JSONs)
+/// and normalize all stored annotations against the recording region dimensions.
+pub fn reconcile_log_geometry(
+    log: &mut KeystrokeLog,
+    encoded_w: u32,
+    encoded_h: u32,
+    clip_banner_height_px: u32,
+) {
+    let banner_h = if clip_banner_height_px > 0 {
+        clip_banner_height_px
+    } else if log.banner_height_px > 0 {
+        log.banner_height_px
+    } else if log.video_height > 0 && log.video_height < encoded_h {
+        encoded_h - log.video_height
+    } else {
+        0
+    };
+    let region_h = if encoded_h > 0 {
+        encoded_h.saturating_sub(banner_h)
+    } else {
+        log.video_height
+    };
+    let region_w = if encoded_w > 0 {
+        encoded_w
+    } else {
+        log.video_width
+    };
+    let resolved_encoded_h = if encoded_h > 0 {
+        encoded_h
+    } else {
+        region_h.saturating_add(banner_h)
+    };
+    log.video_width = region_w;
+    log.video_height = region_h;
+    log.encoded_width = region_w;
+    log.encoded_height = resolved_encoded_h;
+    log.banner_height_px = banner_h;
+    log.banner_position = if banner_h > 0 {
+        "bottom".into()
+    } else {
+        "none".into()
+    };
+    log.coordinate_system = CoordinateSystem::default();
+    normalize_annotations_for_region(&mut log.annotations, region_w, region_h);
 }
 
 pub fn summarize_annotations(annotations: &[Annotation]) -> Vec<String> {

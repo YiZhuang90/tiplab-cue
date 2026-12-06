@@ -9,7 +9,8 @@ use clipper_core::{
     geometry::{clamp_region_to_monitor, physical_region, Monitor, SelectionRect},
     ipc::{CopyMode, DaemonState, Endpoint, IpcRequest, IpcResponse, Status},
     keylog::{
-        format_summary_text, generate_annotations_ass, load_keylog, save_keylog,
+        format_summary_text, generate_annotations_ass, load_keylog,
+        normalize_annotations_for_region, reconcile_log_geometry, save_keylog,
         summarize_annotations, Annotation, CoordinateSystem, KeystrokeLog,
     },
     now_ms,
@@ -74,6 +75,8 @@ struct AnnotatorContext {
     clip_id: String,
     width: u32,
     height: u32,
+    region_height: u32,
+    banner_height_px: u32,
     duration_ms: u64,
     fps: u8,
     language: Language,
@@ -926,6 +929,8 @@ fn annotator_context(
     let clip = shared.ring.touch_lease(&clip_id).map_err(text)?;
     let language = shared.session.lock().unwrap().settings.language;
     Ok(AnnotatorContext {
+        region_height: clip.region_height(),
+        banner_height_px: clip.banner_height_px,
         clip_id: clip.clip_id,
         width: clip.width,
         height: clip.height,
@@ -973,6 +978,7 @@ async fn annotator_apply(
             return Ok(());
         }
         let events_path = ring.path(&clip_id, "events.json");
+        let region_h = clip.region_height();
         let mut log = companion_events_path(&clip.mp4_path)
             .and_then(|p| load_keylog(&p).ok())
             .unwrap_or_else(|| KeystrokeLog {
@@ -981,17 +987,27 @@ async fn annotator_apply(
                 capture_keyboard: clip.has_keystrokes,
                 capture_mouse: clip.has_mouse_events,
                 video_width: clip.width,
-                video_height: clip.height,
+                video_height: region_h,
+                encoded_width: clip.width,
+                encoded_height: clip.height,
+                banner_height_px: clip.banner_height_px,
+                banner_position: if clip.banner_height_px > 0 {
+                    "bottom".into()
+                } else {
+                    "none".into()
+                },
                 coordinate_system: CoordinateSystem::default(),
                 events: Vec::new(),
                 summary_lines: Vec::new(),
                 annotations: Vec::new(),
             });
+        reconcile_log_geometry(&mut log, clip.width, clip.height, clip.banner_height_px);
         let id_offset = log.annotations.len();
         let mut normalized = annotations;
         for (idx, ann) in normalized.iter_mut().enumerate() {
             ann.id = id_offset + idx + 1;
         }
+        normalize_annotations_for_region(&mut normalized, log.video_width, log.video_height);
 
         let exe = ffmpeg::resolve().map_err(text)?;
         let ass_path = ring.path(&clip_id, "ann.ass");

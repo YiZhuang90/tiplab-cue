@@ -93,6 +93,8 @@ fn clip_summary(clip: &Clip) -> Value {
         "duration_ms": clip.duration_ms,
         "width": clip.width,
         "height": clip.height,
+        "region_height": clip.region_height(),
+        "banner_height_px": clip.banner_height_px,
         "fps": clip.fps,
         "size_bytes": clip.size_bytes,
         "has_audio": clip.has_audio,

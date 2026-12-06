@@ -4,8 +4,9 @@ use clipper_core::{
     ffmpeg::{self, Capture, Progress},
     geometry::{scaled_size, Monitor, PhysicalRect},
     keylog::{
-        generate_annotations_ass, generate_banner_ass, save_keylog, summarize_annotations,
-        summarize_events, CoordinateSystem, KeyAction, KeyEventKind, KeystrokeLog,
+        generate_annotations_ass, generate_banner_ass, normalize_annotations_for_region,
+        save_keylog, summarize_annotations, summarize_events, CoordinateSystem, KeyAction,
+        KeyEventKind, KeystrokeLog,
     },
     now_ms,
     ring::{Clip, Ring, LEASE_MS},
@@ -181,21 +182,16 @@ impl Job {
             .progress
             .elapsed_ms
             .max(attempt.progress.frames.saturating_mul(1000) / u64::from(encoding.fps));
-        let final_height = if capture_any {
-            height + ffmpeg::KEYLOG_BANNER_HEIGHT
+        let banner_height_px = if capture_any {
+            ffmpeg::KEYLOG_BANNER_HEIGHT
         } else {
-            height
+            0
         };
+        let final_height = height + banner_height_px;
         for (idx, ann) in annotations.iter_mut().enumerate() {
             ann.id = idx + 1;
-            if final_height > 0 {
-                for pt in &mut ann.points {
-                    pt.y_norm = ((f64::from(pt.y) / f64::from(final_height)) * 10_000.0).round()
-                        as f32
-                        / 10_000.0;
-                }
-            }
         }
+        normalize_annotations_for_region(&mut annotations, width, height);
         let laser_ass = self.ring.path(id, "laser.ass");
         let banner_opt = if capture_any {
             let script = generate_banner_ass(&events, width, height, duration_ms, encoding.fps);
@@ -267,6 +263,14 @@ impl Job {
                 capture_mouse,
                 video_width: width,
                 video_height: height,
+                encoded_width: width,
+                encoded_height: final_height,
+                banner_height_px,
+                banner_position: if banner_height_px > 0 {
+                    "bottom".into()
+                } else {
+                    "none".into()
+                },
                 coordinate_system: CoordinateSystem::default(),
                 events,
                 summary_lines,
@@ -296,6 +300,7 @@ impl Job {
             has_mouse_events,
             mouse_event_count,
             annotation_count: annotations.len(),
+            banner_height_px,
             saved_path: None,
             clipboard_seq: None,
         }))

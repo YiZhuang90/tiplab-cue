@@ -992,8 +992,8 @@ mod keyhook {
         let yn = f64::from(ry) / f64::from(rect.height);
         let vx = (xn * f64::from(video_w)).round() as i32;
         let vy = (yn * f64::from(video_h)).round() as i32;
-        let x_norm = ((xn * 10_000.0).round() / 10_000.0) as f32;
-        let y_norm = ((yn * 10_000.0).round() / 10_000.0) as f32;
+        let x_norm = clipper_core::keylog::normalize_ratio(vx, video_w);
+        let y_norm = clipper_core::keylog::normalize_ratio(vy, video_h);
         (Some(vx), Some(vy), Some(x_norm), Some(y_norm), inside)
     }
 

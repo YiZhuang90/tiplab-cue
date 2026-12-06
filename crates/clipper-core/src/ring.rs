@@ -37,8 +37,17 @@ pub struct Clip {
     pub mouse_event_count: usize,
     #[serde(default)]
     pub annotation_count: usize,
+    #[serde(default)]
+    pub banner_height_px: u32,
     pub saved_path: Option<PathBuf>,
     pub clipboard_seq: Option<u64>,
+}
+
+impl Clip {
+    /// Height of the captured screen region excluding any bottom keylog banner padding.
+    pub fn region_height(&self) -> u32 {
+        self.height.saturating_sub(self.banner_height_px)
+    }
 }
 
 pub fn companion_events_path(mp4_path: &Path) -> Option<PathBuf> {

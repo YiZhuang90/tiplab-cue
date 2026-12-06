@@ -270,6 +270,7 @@ export function Annotator() {
     const canvas = canvasRef.current;
     if (!canvas || !ctx) return undefined;
     const rect = canvas.getBoundingClientRect();
+    const regionH = ctx.region_height || ctx.height;
     const x = Math.round(clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1) * ctx.width);
     const y = Math.round(clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1) * ctx.height);
     const t_ms = videoRef.current ? Math.round(videoRef.current.currentTime * 1000) : nowMs;
@@ -278,7 +279,7 @@ export function Annotator() {
       x,
       y,
       x_norm: Math.round((x / ctx.width) * 10000) / 10000,
-      y_norm: Math.round((y / ctx.height) * 10000) / 10000,
+      y_norm: Math.round((y / regionH) * 10000) / 10000,
     };
   }
 
@@ -314,6 +315,7 @@ export function Annotator() {
     const start = draft.points[0];
     draft.points = [start, pt];
     if (draft.tool === 'rect') {
+      const regionH = ctx.region_height || ctx.height;
       const rx = Math.min(start.x, pt.x);
       const ry = Math.min(start.y, pt.y);
       const rw = Math.abs(pt.x - start.x);
@@ -324,9 +326,9 @@ export function Annotator() {
         width: rw,
         height: rh,
         x_norm: Math.round((rx / ctx.width) * 10000) / 10000,
-        y_norm: Math.round((ry / ctx.height) * 10000) / 10000,
+        y_norm: Math.round((ry / regionH) * 10000) / 10000,
         w_norm: Math.round((rw / ctx.width) * 10000) / 10000,
-        h_norm: Math.round((rh / ctx.height) * 10000) / 10000,
+        h_norm: Math.round((rh / regionH) * 10000) / 10000,
       };
     }
   }

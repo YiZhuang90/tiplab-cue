@@ -29,13 +29,15 @@ export type Annotation = {
   points: AnnotationPoint[]; bbox?: AnnotationBbox; note?: string;
 };
 export type AnnotatorContext = {
-  clip_id: string; width: number; height: number; duration_ms: number; fps: number;
+  clip_id: string; width: number; height: number; region_height?: number; banner_height_px?: number;
+  duration_ms: number; fps: number;
   language: Language; existing_count?: number; annotations: Annotation[];
 };
 export type Progress = { elapsed_ms: number; bytes: number; frames: number };
 export type Clip = {
   clip_id: string; mp4_path: string; events_path?: string; created_at_ms: number; duration_ms: number;
-  width: number; height: number; fps: number; size_bytes: number; has_audio: boolean;
+  width: number; height: number; region_height?: number; banner_height_px?: number;
+  fps: number; size_bytes: number; has_audio: boolean;
   has_keystrokes?: boolean; keystroke_count?: number; has_mouse_events?: boolean; mouse_event_count?: number;
   annotation_count?: number; keystrokes_summary?: string;
   expires_at_ms: number; poster?: string;
