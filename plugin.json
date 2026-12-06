@@ -2,7 +2,7 @@
   "name": "llm-clipper",
   "displayName": "Cue",
   "description": "Cue: Show it. Don't spell it. Zero jargon, precise capture, rich context — OS-level multimodal input layer (vision, voice, pointing, and keyboard/mouse events) for Antigravity.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "homepage": "https://cue.tiplab.org",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

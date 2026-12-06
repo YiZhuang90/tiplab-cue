@@ -125,7 +125,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 
 ## What
 
-**Cue** (`v0.2.0`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
+**Cue** (`v0.2.1`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
 
 ### Core Capabilities
 
@@ -294,7 +294,7 @@ agy plugin validate --strict .
 
 Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Cue** ships first for **Antigravity on Windows**, and will next expand outward across agent harnesses and macOS:
 
-- ✅ **Current (`v0.2.0` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
+- ✅ **Current (`v0.2.1` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
 - 🔜 **Multi-Harness Expansion**: Package standalone binaries + generic MCP / `SKILL.md` adapters for other AI coding harnesses (Claude Code, Cursor, Codex, etc.).
 - 🔜 **macOS Parity**: Full macOS support via `CGEventTap` keyboard/mouse/laser capture and ScreenCaptureKit / `avfoundation`.
 - 🔜 **Antigravity Marketplace**: Submit partner bundle for one-click **+** installation inside Antigravity Customizations.
