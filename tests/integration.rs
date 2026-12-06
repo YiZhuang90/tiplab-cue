@@ -142,12 +142,41 @@ fn capture_arguments_for_all_platforms_and_audio_modes() {
     assert!(argument(&second_adapter, "-filter_complex").ends_with("format=yuv420p[capture]"));
     assert!(second_adapter.iter().any(|argument| argument == "0:a:0"));
     assert!(dda.iter().any(|arg| arg == "-an"));
+    assert_eq!(argument(&dda, "-map"), "0:v:0");
     assert!(!dda.iter().any(|arg| arg == "-maxrate" || arg == "-bufsize"));
+
+    let dda_with_mic = build(
+        Capture::Dda {
+            adapter: 0,
+            output: 0,
+        },
+        &settings,
+        Some("@device_cm_mic"),
+    );
+    let dshow_pos = dda_with_mic.iter().position(|a| a == "dshow").unwrap();
+    let lavfi_pos = dda_with_mic.iter().position(|a| a == "lavfi").unwrap();
+    assert!(dshow_pos < lavfi_pos, "dshow mic must open before ddagrab");
+    assert_eq!(
+        dda_with_mic.iter().filter(|a| *a == "-thread_queue_size").count(),
+        2
+    );
+    assert!(dda_with_mic.windows(2).any(|w| w[0] == "-map" && w[1] == "0:a:0"));
+    assert!(dda_with_mic.windows(2).any(|w| w[0] == "-map" && w[1] == "1:v:0"));
+
     settings.preset = Preset::Custom;
     settings.custom.max_bitrate_kbps = Some(250);
     let gdi = build(Capture::Gdi, &settings, Some("@device_cm_mic"));
     assert_eq!(argument(&gdi, "-offset_x"), "-1500");
     assert_eq!(argument(&gdi, "-offset_y"), "-80");
+    let gdi_dshow_pos = gdi.iter().position(|a| a == "dshow").unwrap();
+    let gdi_grab_pos = gdi.iter().position(|a| a == "gdigrab").unwrap();
+    assert!(gdi_dshow_pos < gdi_grab_pos, "dshow mic must open before gdigrab");
+    assert_eq!(
+        gdi.iter().filter(|a| *a == "-thread_queue_size").count(),
+        2
+    );
+    assert!(gdi.windows(2).any(|w| w[0] == "-map" && w[1] == "0:a:0"));
+    assert!(gdi.windows(2).any(|w| w[0] == "-map" && w[1] == "1:v:0"));
     assert_eq!(
         argument(&gdi, "-vf"),
         "metadata=mode=add:key=clipper.vframe:value=1,metadata=mode=print:key=clipper.vframe:direct=1:file='pipe\\:2',format=yuv420p"

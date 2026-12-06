@@ -131,6 +131,20 @@ pub fn recording_args(
         "-n",
     ]);
     let mut hardware_source = None;
+    let dshow_first =
+        mic.is_some() && matches!(capture, Capture::Dda { adapter: 0, .. } | Capture::Gdi);
+    if let Some(mic) = mic.filter(|_| dshow_first) {
+        command.extend(args([
+            "-thread_queue_size",
+            "512",
+            "-f",
+            "dshow",
+            "-audio_buffer_size",
+            "50",
+            "-i",
+            &format!("audio={mic}"),
+        ]));
+    }
     match capture {
         Capture::Dda { adapter, output } => {
             let input = format!("ddagrab=output_idx={output}:framerate={fps}:offset_x={}:offset_y={}:video_size={dimensions}:draw_mouse=1:output_fmt=bgra:allow_fallback=1", rect.rel_x, rect.rel_y);
@@ -206,7 +220,7 @@ pub fn recording_args(
     }
     if let Some(mic) = mic {
         match capture {
-            Capture::Dda { .. } | Capture::Gdi => command.extend(args([
+            Capture::Dda { .. } | Capture::Gdi if !dshow_first => command.extend(args([
                 "-thread_queue_size",
                 "512",
                 "-f",
@@ -216,6 +230,7 @@ pub fn recording_args(
                 "-i",
                 &format!("audio={mic}"),
             ])),
+            Capture::Dda { .. } | Capture::Gdi => {}
             Capture::X11 { .. } => command.extend(args([
                 "-thread_queue_size",
                 "512",
@@ -244,10 +259,14 @@ pub fn recording_args(
             "[capture]",
         ]));
     } else {
-        command.extend(args(["-map", "0:v:0", "-vf", &filters]));
+        let video_map = if dshow_first { "1:v:0" } else { "0:v:0" };
+        command.extend(args(["-map", video_map, "-vf", &filters]));
     }
     if mic.is_some() {
-        let mapping = if targeted_hardware || matches!(capture, Capture::AvFoundation { .. }) {
+        let mapping = if dshow_first
+            || targeted_hardware
+            || matches!(capture, Capture::AvFoundation { .. })
+        {
             "0:a:0"
         } else {
             "1:a:0"
