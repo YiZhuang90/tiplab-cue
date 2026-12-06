@@ -22,7 +22,8 @@
 </p>
 
 <p align="center">
-  <a href="https://cue.tiplab.org/#showcase">Live Bug Fix &amp; Demos</a> ·
+  <a href="https://cue.tiplab.org/#showcase">Demos</a> ·
+  <a href="https://cue.tiplab.org/#case">Real Bug Fix Case</a> ·
   <a href="https://agentic.tiplab.org">TIPLab Agentic Suite</a> ·
   <a href="#why">Why</a> ·
   <a href="#how">How</a> ·
@@ -32,33 +33,33 @@
 
 ### Live Demo Gallery
 
-> UI bugs. 3D CAD. Motion shaders. Any pixel on your screen — same bottleneck, same single hotkey. Click any preview to watch the full 1080p voiced clip at **[cue.tiplab.org](https://cue.tiplab.org/#showcase)**.
+> Bug fixing. Engineering. Design &amp; motion. Any pixel on your screen — same bottleneck, same single hotkey. Click any preview to watch the full 1080p voiced clip at **[cue.tiplab.org](https://cue.tiplab.org/#showcase)** (plus a full 69s end-to-end real bug-fix case study at **[cue.tiplab.org/#case](https://cue.tiplab.org/#case)**).
 
 <table>
   <tr>
     <td width="33.3%" align="center">
       <a href="https://cue.tiplab.org/#showcase">
-        <img src="https://cue.tiplab.org/videos/visual-cue-intro.gif" alt="UI Bug Fix Demo" />
+        <img src="https://cue.tiplab.org/videos/visual-cue-intro.gif" alt="Bug Fix Demo" />
       </a>
       <br />
-      <strong>UI Bug Fix</strong><br />
+      <strong>Bug Fix</strong><br />
       <sub>Live Alt laser + voice + Shift+Click cues</sub>
     </td>
     <td width="33.3%" align="center">
       <a href="https://cue.tiplab.org/#showcase">
-        <img src="https://cue.tiplab.org/videos/cad-intro-720.gif" alt="3D CAD Geometry Demo" />
+        <img src="https://cue.tiplab.org/videos/cad-intro-720.gif" alt="Engineering Demo" />
       </a>
       <br />
-      <strong>3D CAD Geometry</strong><br />
-      <sub>Point at edges instead of guessing CAD jargon</sub>
+      <strong>Engineering</strong><br />
+      <sub>Point at geometry instead of guessing CAD jargon</sub>
     </td>
     <td width="33.3%" align="center">
       <a href="https://cue.tiplab.org/#showcase">
-        <img src="https://cue.tiplab.org/videos/motion-intro.gif" alt="Motion & Shader Demo" />
+        <img src="https://cue.tiplab.org/videos/motion-intro.gif" alt="Design &amp; Motion Demo" />
       </a>
       <br />
-      <strong>Motion &amp; Shader</strong><br />
-      <sub>Capture keyframes, loop periods &amp; easing curves</sub>
+      <strong>Design &amp; Motion</strong><br />
+      <sub>Communicate keyframes, loop periods &amp; easing curves</sub>
     </td>
   </tr>
 </table>
