@@ -10,11 +10,14 @@
 </p>
 
 <p align="center">
+  <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Website-cue.tiplab.org-34d399?style=flat" alt="Website" /></a>
   <a href="https://github.com/YiZhuang90/visual-cue/releases"><img src="https://img.shields.io/github/v/release/YiZhuang90/visual-cue?style=flat&amp;color=34d399" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
 </p>
 
 <p align="center">
+  <a href="https://cue.tiplab.org">Interactive Cue Demo</a> ·
+  <a href="https://agentic.tiplab.org">TIPLab Agentic Suite</a> ·
   <a href="#why">Why</a> ·
   <a href="#how">How</a> ·
   <a href="#what">What</a> ·
