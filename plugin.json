@@ -1,7 +1,7 @@
 {
   "name": "llm-clipper",
   "displayName": "Visual Cue",
-  "description": "Visual Cue: hotkey-triggered region capture combining video, audio, keyboard, and mouse into structured interaction context for Antigravity. Stored privately in a local ring cache by default.",
+  "description": "Visual Cue: Show it. Don't spell it. Zero jargon, precise capture, rich context — OS-level multimodal input layer for Antigravity.",
   "version": "0.2.0",
   "homepage": "https://cue.tiplab.org",
   "logo": "assets/logo.svg",

@@ -5,18 +5,25 @@
 <h1 align="center">Visual Cue</h1>
 
 <p align="center">
-  <strong>Talk to your AI coding agent like a boss, not a dictionary.</strong><br/>
-  Hotkey-triggered region capture that turns <strong>pointing (laser), speaking (voice), screen state (video), and physical inputs (keyboard &amp; mouse)</strong> into tiny MP4s and structured JSON cues delivered straight to Antigravity.
+  <strong>Show it. Don't spell it.</strong><br/>
+  <code>Zero Jargon</code> · <code>Precise Capture</code> · <code>Rich Context</code>
 </p>
 
 <p align="center">
-  <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Website-cue.tiplab.org-34d399?style=flat" alt="Website" /></a>
+  The multimodal input layer for AI agents — talk to your agent like a boss over any app on your screen.<br/>
+  Hotkey-triggered region capture turns <strong>pointing (live <code>Alt</code> laser), speaking (voice), screen state (video), and physical inputs (keyboard &amp; mouse)</strong> into tiny MP4s and structured JSON cues delivered straight to Antigravity.
+</p>
+
+<p align="center">
+  <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Designed%20for-Antigravity-34d399?style=flat" alt="Designed for Antigravity" /></a>
+  <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Website-cue.tiplab.org-10b981?style=flat" alt="Website" /></a>
   <a href="https://github.com/YiZhuang90/visual-cue/releases"><img src="https://img.shields.io/github/v/release/YiZhuang90/visual-cue?style=flat&amp;color=34d399" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
 </p>
 
 <p align="center">
-  <a href="https://cue.tiplab.org">Interactive Cue Demo</a> ·
+  <a href="https://cue.tiplab.org/#showcase">30s Voiced Demos</a> ·
+  <a href="https://cue.tiplab.org">Interactive Cue Stage</a> ·
   <a href="https://agentic.tiplab.org">TIPLab Agentic Suite</a> ·
   <a href="#why">Why</a> ·
   <a href="#how">How</a> ·
@@ -24,36 +31,86 @@
   <a href="#installation">Install</a>
 </p>
 
-<p align="center">
-  <img src="assets/visual-cue-intro.gif" alt="Visual Cue in 30 seconds: select a region, speak, Shift-click, circle the bug with the laser, and the agent fixes it from the clip" />
-</p>
+### Live Demo Gallery
+
+> UI bugs. 3D CAD. Motion shaders. Any pixel on your screen — same bottleneck, same single hotkey. Click any preview to watch the full 1080p voiced clip at **[cue.tiplab.org](https://cue.tiplab.org/#showcase)**.
+
+<table>
+  <tr>
+    <td width="33.3%" align="center">
+      <a href="https://cue.tiplab.org/#showcase">
+        <img src="https://cue.tiplab.org/videos/visual-cue-intro.gif" alt="UI Bug Fix Demo" />
+      </a>
+      <br />
+      <strong>UI Bug Fix</strong><br />
+      <sub>Live Alt laser + voice + Shift+Click cues</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <a href="https://cue.tiplab.org/#showcase">
+        <img src="https://cue.tiplab.org/videos/cad-intro-720.gif" alt="3D CAD Geometry Demo" />
+      </a>
+      <br />
+      <strong>3D CAD Geometry</strong><br />
+      <sub>Point at edges instead of guessing CAD jargon</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <a href="https://cue.tiplab.org/#showcase">
+        <img src="https://cue.tiplab.org/videos/motion-intro.gif" alt="Motion & Shader Demo" />
+      </a>
+      <br />
+      <strong>Motion &amp; Shader</strong><br />
+      <sub>Capture keyframes, loop periods &amp; easing curves</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Why
 
-**Plain text bottlenecks how we communicate with coding agents.**  
-Most of the time, we aren't failing to build or fix software because our ideas are vague—we get stuck because we don't know the **exact domain jargon** for a specific UI artifact, layout quirk, animation timing, focus race, or interaction state. Especially in **UI/UX design** and **interactive bug fixing**, you can immediately *see* and *feel* what is wrong, yet describing it in English prose forces you to play guessing games with terminology.
+**Models went multimodal. Our input box stayed stuck in plain text.**  
+Most of the time, we don't stall because our ideas are vague—we stall because we don't know the **exact domain jargon** for a specific UI artifact, 3D CAD feature, animation easing curve, focus race, or interaction state. Across software UI, 3D geometry, motion design, and every visual craft on a monitor, you can immediately *see* and *feel* what is wrong, yet describing it in prose forces you into guesswork.
 
 Lauren ([@poteto](https://x.com/poteto)) famously put her finger on the first half of this problem:
 
 > *"learn new words. you can only ask for what you can imagine."*
 
-Our answer is the other half of the equation: **learn to communicate with your agent like a boss talking to an engineer.**
+Our answer is the other half of the equation: **give AI agents a true multimodal human-input layer — so you can direct any agent like a boss talking over your shoulder.**
 
-Think about how a great boss works with a developer sitting right beside them. A boss rarely knows the underlying CSS property names, Win32 window styles, or library terminology—and they don't need to. Instead, a boss naturally uses **high-bandwidth, multimodal communication**:
-- 👉 **Pointing right at the screen** (*"Look at this corner here—this spacing jumps when I hover."*)
-- 🗣️ **Speaking out loud while demonstrating** (*"When I hold Shift and scroll here, nothing triggers."*)
-- ⏸️ **Freezing the moment & circling what matters** (*"Stop right on that frame—box this panel, draw an arrow there."*)
-- 📎 **Handing over a concrete reference** instead of writing a 400-word ticket.
+Think about how a great boss works with an expert sitting beside them. A boss rarely memorizes internal CSS flags, CAD command names, or shader math—and they don't need to. Instead, a boss uses **high-bandwidth, multimodal communication**:
+- **Pointing right at the screen** (*"Look at this edge here—this transition jumps when I hover."*)
+- **Speaking out loud while demonstrating** (*"When I hold Shift and scroll here, nothing triggers."*)
+- **Freezing the moment & circling what matters** (*"Stop right on that frame—box this panel, draw an arrow there."*)
+- **Handing over a concrete visual cue** instead of writing a 400-word ticket.
 
-**Visual Cue** exists so you can act like your agent's boss: zero jargon translation required, zero workflow interruption, and maximum context per token.
+**Visual Cue** turns any screen into your agent's native canvas: zero jargon translation required, zero workflow interruption, and maximum context per token.
 
 ---
 
 ## How
 
-Visual Cue simulates a boss's natural at-your-desk communication—translating every human gesture into unambiguous, token-friendly visual and structured cues that multimodal AI agents actually understand:
+Visual Cue sits cleanly between human perception and any multimodal AI agent as a **domain-agnostic OS-level input layer**:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│  1. HUMAN INTENT (Any App on Screen)                                    │
+│     UI · 3D CAD · Motion Shaders · Docs · Point / Laser / Voice / Keys  │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │ Ctrl+Shift+Y · Zero Focus Loss
+                                     ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  2. VISUAL CUE — OS-Level Multimodal Input Layer (Domain-Agnostic)      │
+│     Tiny MP4 + Signed Relative .events.json + Vector Box/Arrow Marks    │
+└────────────────────────────────────┬────────────────────────────────────┘
+                                     │ MCP Stdio (10 Tools) + CF_HDROP
+                                     ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  3. ANY AI AGENT                                                        │
+│     Antigravity (Live · Windows) │ Claude Code · Codex · Cursor (Soon)  │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+Every natural boss gesture you already make at your monitor maps to an unambiguous visual and structured cue:
 
 | How a Boss Communicates | Real-World Bottleneck with Plain Prompts / Normal Recorders | How Visual Cue Simulates It for Your Agent |
 | :--- | :--- | :--- |
@@ -222,7 +279,16 @@ agy plugin validate --strict .
 
 ## Development Status & Roadmap
 
-Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Visual Cue** ships first for **Antigravity on Windows**, and will next expand to other coding harnesses and macOS:
+<p>
+  <img src="https://img.shields.io/badge/Designed%20for-Antigravity-34d399?style=flat" alt="Designed for Antigravity (Live)" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-10b981?style=flat" alt="Windows 10/11 (Live)" />
+  <img src="https://img.shields.io/badge/Claude%20Code-Soon-52525b?style=flat" alt="Claude Code (Soon)" />
+  <img src="https://img.shields.io/badge/Codex-Soon-52525b?style=flat" alt="Codex (Soon)" />
+  <img src="https://img.shields.io/badge/Cursor-Soon-52525b?style=flat" alt="Cursor (Soon)" />
+  <img src="https://img.shields.io/badge/macOS-Planned-52525b?style=flat" alt="macOS (Planned)" />
+</p>
+
+Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Visual Cue** ships first for **Antigravity on Windows**, and will next expand outward across agent harnesses and macOS:
 
 - ✅ **Current (`v0.2.0` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
 - 🔜 **Multi-Harness Expansion**: Package standalone binaries + generic MCP / `SKILL.md` adapters for other AI coding harnesses (Claude Code, Cursor, Codex, etc.).
