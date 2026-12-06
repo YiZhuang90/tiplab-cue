@@ -213,10 +213,14 @@ agy plugin validate --strict .
 
 ---
 
-## Roadmap
+## Development Status & Roadmap
 
-- **Full macOS Parity**: `CGEventTap` keyboard/mouse capture + ScreenCaptureKit / `avfoundation` validation (Windows currently leads).
-- **Antigravity Marketplace Publishing**: Submit partner bundle for one-click **+** installation inside Antigravity Customizations.
+Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Visual Cue** ships first for **Antigravity on Windows**, and will next expand to other coding harnesses and macOS:
+
+- ✅ **Current (`v0.2.0` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
+- 🔜 **Multi-Harness Expansion**: Package standalone binaries + generic MCP / `SKILL.md` adapters for other AI coding harnesses (Claude Code, Cursor, Codex, etc.).
+- 🔜 **macOS Parity**: Full macOS support via `CGEventTap` keyboard/mouse/laser capture and ScreenCaptureKit / `avfoundation`.
+- 🔜 **Antigravity Marketplace**: Submit partner bundle for one-click **+** installation inside Antigravity Customizations.
 
 ---
 
