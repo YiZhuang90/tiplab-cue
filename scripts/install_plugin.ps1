@@ -128,4 +128,4 @@ $config.mcpServers.llm_clipper.args = @()
 if (!(Test-Path -LiteralPath (Join-Path $bin 'clipper-mcp.exe') -PathType Leaf)) { throw 'Missing Windows MCP executable.' }
 $json = $config | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText((Join-Path $Destination 'mcp_config.json'), $json, [Text.UTF8Encoding]::new($false))
-Write-Host "Installed LLM Clipper to $Destination. Refresh llm-clipper_llm_clipper in Antigravity."
+Write-Host "Installed Cue to $Destination. Refresh llm-clipper_llm_clipper in Antigravity."

@@ -25,6 +25,8 @@ pub struct InputCaptureConfig {
 pub struct CaptureResult {
     pub events: Vec<clipper_core::keylog::KeyEvent>,
     pub annotations: Vec<clipper_core::keylog::Annotation>,
+    pub hook_started: Option<std::time::Instant>,
+    pub hook_started_wall_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -171,7 +173,7 @@ pub fn devices(exe: &Path) -> io::Result<Vec<Device>> {
             .output()?;
         let mut devices = vec![Device {
             id: "default".into(),
-            name: "系统默认麦克风".into(),
+            name: "System Default Microphone".into(),
         }];
         let log = String::from_utf8_lossy(&output.stdout);
         for line in log.lines() {

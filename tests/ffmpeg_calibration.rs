@@ -288,6 +288,8 @@ fn live_ffmpeg_keylog_banner_extends_height_and_renders_subtitles() {
             ],
             bbox: None,
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
         Annotation {
             id: 2,
@@ -301,6 +303,8 @@ fn live_ffmpeg_keylog_banner_extends_height_and_renders_subtitles() {
                 x_norm: 0.47, y_norm: 0.21, w_norm: 0.34, h_norm: 0.32,
             }),
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
         Annotation {
             id: 3,
@@ -314,6 +318,8 @@ fn live_ffmpeg_keylog_banner_extends_height_and_renders_subtitles() {
             ],
             bbox: None,
             note: None,
+            before_video_start: false,
+            after_video_end: false,
         },
     ];
     let ann_h = 360 + ffmpeg::KEYLOG_BANNER_HEIGHT;

@@ -24,3 +24,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 clipboard-rs = "0.3"
+
+[[test]]
+name = "timing_calibration"
+path = "../../tests/timing_calibration.rs"

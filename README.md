@@ -195,12 +195,16 @@ When keyboard/mouse capture or laser annotations are present, Cue writes `<clip_
   "capture_mouse": true,
   "video_width": 1634,
   "video_height": 350,
+  "encoded_width": 1634,
+  "encoded_height": 426,
+  "banner_height_px": 76,
+  "banner_position": "bottom",
   "coordinate_system": {
     "kind": "relative_to_recording_region",
     "origin": "top_left_of_recording_region",
-    "units": "encoded_video_pixels_and_normalized_ratio",
+    "units": "recording_region_pixels_and_normalized_ratio",
     "outside_region_allowed": true,
-    "description": "Mouse x and y are signed coordinates relative to the top-left (0, 0) of the recorded video region (NOT absolute screen coordinates)."
+    "description": "All (x, y) coordinates in events and annotations are signed pixels relative to the top-left (0, 0) of the recorded video region (NOT absolute screen coordinates). All normalized ratios (x_norm, y_norm, w_norm, h_norm) divide by the recording region dimensions (video_width, video_height). Negative values or x >= video_width / y >= video_height indicate events outside the recording region (inside_region: false). When a bottom keylog banner is attached (banner_height_px > 0, banner_position: \"bottom\"), encoded_height = video_height + banner_height_px; annotations placed inside the banner band intentionally have y >= video_height and y_norm >= 1.0."
   },
   "events": [
     { "t_ms": 1224, "kind": "key", "label": "Win", "modifiers": ["Win"], "action": "down", "pressed_keys": ["Win"] },
@@ -208,7 +212,7 @@ When keyboard/mouse capture or laser annotations are present, Cue writes `<clip_
     { "t_ms": 8799, "kind": "mouse_click", "label": "RMB", "modifiers": [], "action": "down", "pressed_keys": ["RMB"], "x": -42, "y": -18, "x_norm": -0.0257, "y_norm": -0.0514, "inside_region": false }
   ],
   "annotations": [
-    { "id": 1, "tool": "rect", "color": "#f59e0b", "t_start_ms": 5400, "t_end_ms": 7400, "points": [], "bbox": { "x": 420, "y": 90, "width": 160, "height": 84, "x_norm": 0.257, "y_norm": 0.2113, "w_norm": 0.0979, "h_norm": 0.1972 } }
+    { "id": 1, "tool": "rect", "color": "#f59e0b", "t_start_ms": 5400, "t_end_ms": 7400, "points": [], "bbox": { "x": 420, "y": 90, "width": 160, "height": 84, "x_norm": 0.257, "y_norm": 0.2571, "w_norm": 0.0979, "h_norm": 0.24 } }
   ],
   "summary_lines": [
     "[00:01.2] 按键: Win",

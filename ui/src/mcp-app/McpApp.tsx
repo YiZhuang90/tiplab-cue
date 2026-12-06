@@ -8,7 +8,7 @@ import { type AppState, type Clip, type Language } from '../lib/types';
 import { cn, formatBytes, formatTime } from '../lib/utils';
 import '../index.css';
 
-const app = new App({ name: 'Visual Cue', version: '0.2.0' });
+const app = new App({ name: 'Cue', version: '0.2.0' });
 
 function syncTheme(context?: Partial<McpUiHostContext>) {
   if (context?.theme) {
@@ -122,7 +122,7 @@ function McpApp() {
 
   return <main className="mx-auto max-w-[1360px] space-y-4 p-3 sm:p-4 lg:p-6">
     <header className="flex min-h-8 flex-wrap items-center gap-2">
-      <h1 className="mr-auto font-display text-base font-semibold tracking-tight">Visual Cue</h1>
+      <h1 className="mr-auto font-display text-base font-semibold tracking-tight">Cue</h1>
       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><span className={cn('size-2 rounded-full', online ? 'bg-success' : 'bg-warning')} />{status}</span>
       <Button variant="ghost" className="h-7 px-2 font-mono text-[11px] font-semibold" disabled={blocked} aria-label={copyText.langAria} title={copyText.langTip} onClick={toggleLanguage}>{copyText.langBadge}</Button>
       {isRecording ? <>
@@ -136,7 +136,7 @@ function McpApp() {
       <div className="min-w-0 px-2.5 py-2.5 sm:px-3.5"><dt className="text-xs text-muted-foreground">{copyText.kpiLatest}</dt><dd className="mt-1 font-display text-lg font-semibold leading-6">{recent[0] ? formatTime(recent[0].duration_ms) : '—'}</dd></div>
       <div className="min-w-0 px-2.5 py-2.5 sm:px-3.5"><dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">{copyText.kpiCache}
         <Button className="h-5 gap-1 px-1.5 text-muted-foreground" variant="ghost" disabled={blocked || !online} onClick={() => void action(async () => { await callTool('app_purge_expired'); await callTool('app_get_state'); })}><Trash2 strokeWidth={1.75} />{copyText.purgeBtn}</Button>
-      </dt><dd className="mt-1 font-display text-lg font-semibold leading-6">{formatBytes(state?.cache_bytes ?? 0)} <span className="font-sans text-xs font-normal text-muted-foreground">{copyText.clipsCount(state?.cache_count ?? 0)}</span></dd></div>
+      </dt><dd className="mt-1 font-display text-lg font-semibold leading-6">{formatBytes(state?.cache_bytes ?? 0, lang)} <span className="font-sans text-xs font-normal text-muted-foreground">{copyText.clipsCount(state?.cache_count ?? 0)}</span></dd></div>
     </dl>
     <section aria-label={copyText.configAria} className="rounded-lg border border-border bg-card p-3.5">
       <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -158,7 +158,7 @@ function McpApp() {
         {recent.map(clip => <li key={clip.clip_id} className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3.5 py-2 min-[650px]:grid-cols-[56px_minmax(0,1fr)_auto]">
           {clip.poster ? <img src={clip.poster} alt="" className="aspect-video w-14 rounded border border-border bg-muted object-cover" /> : <span className="grid aspect-video w-14 place-items-center rounded border border-border bg-muted text-muted-foreground"><Film className="size-4" strokeWidth={1.75} /></span>}
           <div className="min-w-0"><p className="text-xs font-medium">{new Date(clip.created_at_ms).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour12: false })}</p>
-            <p className="text-xs text-muted-foreground">{formatTime(clip.duration_ms)} · {clip.width} × {clip.height} · {clip.fps} {copyText.fpsUnit} · {formatBytes(clip.size_bytes)}{clip.has_audio && copyText.hasAudio}{clip.has_keystrokes && copyText.clipKeys(clip.keystroke_count ?? 0)}{clip.has_mouse_events && copyText.clipMouse(clip.mouse_event_count ?? 0)}{(clip.annotation_count ?? 0) > 0 && copyText.clipAnnotations(clip.annotation_count ?? 0)}</p></div>
+            <p className="text-xs text-muted-foreground">{formatTime(clip.duration_ms)} · {clip.width} × {clip.height} · {clip.fps} {copyText.fpsUnit} · {formatBytes(clip.size_bytes, lang)}{clip.has_audio && copyText.hasAudio}{clip.has_keystrokes && copyText.clipKeys(clip.keystroke_count ?? 0)}{clip.has_mouse_events && copyText.clipMouse(clip.mouse_event_count ?? 0)}{(clip.annotation_count ?? 0) > 0 && copyText.clipAnnotations(clip.annotation_count ?? 0)}</p></div>
           <div className="col-start-2 flex flex-wrap gap-1 min-[650px]:col-start-auto">
             <Button className="h-7" disabled={blocked || !online} onClick={() => copy(clip, 'file')}>{copied === `${clip.clip_id}:file` ? <Check className="text-success" strokeWidth={1.75} /> : <Copy strokeWidth={1.75} />}{copied === `${clip.clip_id}:file` ? copyText.copied : copyText.copyFile}</Button>
             {(clip.has_keystrokes || clip.has_mouse_events) && <Button className="h-7" disabled={blocked || !online} onClick={() => copy(clip, 'keystrokes')}>{copied === `${clip.clip_id}:keystrokes` ? <Check className="text-success" strokeWidth={1.75} /> : <Keyboard strokeWidth={1.75} />}{copied === `${clip.clip_id}:keystrokes` ? copyText.copied : (clip.has_mouse_events ? copyText.copyEvents : copyText.copyKeys)}</Button>}

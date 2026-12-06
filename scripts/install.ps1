@@ -34,7 +34,7 @@ $staging = Join-Path ([IO.Path]::GetTempPath()) ("visual-cue-setup-" + [Guid]::N
 try {
     $zipPath = Join-Path $staging $bundleName
     $sumsPath = Join-Path $staging 'SHA256SUMS.txt'
-    Write-Host "Downloading Visual Cue release bundle from $baseUrl ..."
+    Write-Host "Downloading Cue release bundle from $baseUrl ..."
     Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS.txt" -OutFile $sumsPath -UseBasicParsing
     Invoke-WebRequest -Uri "$baseUrl/$bundleName" -OutFile $zipPath -UseBasicParsing
 
@@ -66,9 +66,9 @@ try {
     [IO.File]::WriteAllText($mcpConfigPath, $json, [Text.UTF8Encoding]::new($false))
 
     Write-Host ''
-    Write-Host "Visual Cue installed to: $Destination" -ForegroundColor Green
+    Write-Host "Cue installed to: $Destination" -ForegroundColor Green
     Write-Host 'Next steps:'
-    Write-Host '  1. Restart Antigravity (or toggle Visual Cue Disable -> Enable under Customizations > Installed).'
+    Write-Host '  1. Restart Antigravity (or toggle Cue Disable -> Enable under Customizations > Installed).'
     Write-Host '  2. Press Ctrl+Shift+Y to capture screen, audio, keyboard/mouse, and hold Alt for live laser!'
 } finally {
     if (Test-Path -LiteralPath $staging) {

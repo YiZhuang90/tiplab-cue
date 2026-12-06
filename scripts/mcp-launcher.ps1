@@ -7,7 +7,7 @@ $pluginRoot = Split-Path -Parent $PSScriptRoot
 
 function Log-Stderr {
     param([string]$Message)
-    [Console]::Error.WriteLine("[visual-cue-launcher] $Message")
+    [Console]::Error.WriteLine("[cue-launcher] $Message")
 }
 
 function Get-ExpectedHash {
@@ -55,7 +55,7 @@ if (Test-Path -LiteralPath $localBin -PathType Leaf) {
         $downloaded = $false
         foreach ($base in @($tagBase, $latestBase)) {
             try {
-                Log-Stderr "Downloading prebuilt Visual Cue binaries from $base/$zipName ..."
+                Log-Stderr "Downloading prebuilt Cue binaries from $base/$zipName ..."
                 Invoke-WebRequest -Uri "$base/SHA256SUMS.txt" -OutFile $sumsPath -UseBasicParsing
                 Invoke-WebRequest -Uri "$base/$zipName" -OutFile $zipPath -UseBasicParsing
                 $downloaded = $true

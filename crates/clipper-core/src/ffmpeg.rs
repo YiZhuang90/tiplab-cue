@@ -12,6 +12,7 @@ use std::{
 };
 
 pub const KEYLOG_BANNER_HEIGHT: u32 = 76;
+pub const VIDEO_PROBE_KEY: &str = "clipper.vframe";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Capture {
@@ -130,6 +131,20 @@ pub fn recording_args(
         "-n",
     ]);
     let mut hardware_source = None;
+    let dshow_first =
+        mic.is_some() && matches!(capture, Capture::Dda { adapter: 0, .. } | Capture::Gdi);
+    if let Some(mic) = mic.filter(|_| dshow_first) {
+        command.extend(args([
+            "-thread_queue_size",
+            "512",
+            "-f",
+            "dshow",
+            "-audio_buffer_size",
+            "50",
+            "-i",
+            &format!("audio={mic}"),
+        ]));
+    }
     match capture {
         Capture::Dda { adapter, output } => {
             let input = format!("ddagrab=output_idx={output}:framerate={fps}:offset_x={}:offset_y={}:video_size={dimensions}:draw_mouse=1:output_fmt=bgra:allow_fallback=1", rect.rel_x, rect.rel_y);
@@ -205,7 +220,7 @@ pub fn recording_args(
     }
     if let Some(mic) = mic {
         match capture {
-            Capture::Dda { .. } | Capture::Gdi => command.extend(args([
+            Capture::Dda { .. } | Capture::Gdi if !dshow_first => command.extend(args([
                 "-thread_queue_size",
                 "512",
                 "-f",
@@ -215,6 +230,7 @@ pub fn recording_args(
                 "-i",
                 &format!("audio={mic}"),
             ])),
+            Capture::Dda { .. } | Capture::Gdi => {}
             Capture::X11 { .. } => command.extend(args([
                 "-thread_queue_size",
                 "512",
@@ -226,6 +242,9 @@ pub fn recording_args(
             Capture::AvFoundation { .. } => {}
         }
     }
+    filter.push(format!(
+        "metadata=mode=add:key={VIDEO_PROBE_KEY}:value=1,metadata=mode=print:key={VIDEO_PROBE_KEY}:direct=1:file='pipe\\:2'"
+    ));
     if (width, height) != (rect.width, rect.height) {
         filter.push(format!("scale={width}:{height}:flags=bicubic"));
     }
@@ -240,10 +259,14 @@ pub fn recording_args(
             "[capture]",
         ]));
     } else {
-        command.extend(args(["-map", "0:v:0", "-vf", &filters]));
+        let video_map = if dshow_first { "1:v:0" } else { "0:v:0" };
+        command.extend(args(["-map", video_map, "-vf", &filters]));
     }
     if mic.is_some() {
-        let mapping = if targeted_hardware || matches!(capture, Capture::AvFoundation { .. }) {
+        let mapping = if dshow_first
+            || targeted_hardware
+            || matches!(capture, Capture::AvFoundation { .. })
+        {
             "0:a:0"
         } else {
             "1:a:0"
@@ -265,6 +288,13 @@ pub fn recording_args(
     } else {
         command.push("-an".into());
     }
+    // Zero x264 lookahead/B-frames when recording a live mic so FFmpeg's scheduler does
+    // not stall pulling dshow audio behind a 2s video lookahead buffer or drop tail audio.
+    let (bframes, x264_params) = if mic.is_some() {
+        ("0", "rc-lookahead=0:sync-lookahead=0".to_string())
+    } else {
+        ("2", format!("rc-lookahead={}", (u32::from(encoding.fps) * 2).max(2)))
+    };
     command.extend(args([
         "-fps_mode",
         "cfr",
@@ -277,11 +307,11 @@ pub fn recording_args(
         "-g",
         &(u32::from(encoding.fps) * 10).to_string(),
         "-bf",
-        "2",
+        bframes,
         "-threads",
         "2",
         "-x264-params",
-        &format!("rc-lookahead={}", (u32::from(encoding.fps) * 2).max(2)),
+        &x264_params,
     ]));
     if let Some(rate) = encoding.max_bitrate_kbps {
         command.extend(args([
@@ -420,10 +450,107 @@ pub fn parse_audio_level_line(line: &str) -> Option<u8> {
     Some((normalized * 100.0).round() as u8)
 }
 
+pub fn parse_metadata_frame_header(line: &str) -> Option<(u64, f64)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("frame:") {
+        return None;
+    }
+    let frame_no = trimmed
+        .split_whitespace()
+        .next()?
+        .strip_prefix("frame:")?
+        .parse::<u64>()
+        .ok()?;
+    let pts_str = trimmed
+        .split_whitespace()
+        .find_map(|tok| tok.strip_prefix("pts_time:"))?;
+    let pts_sec = pts_str.parse::<f64>().ok()?;
+    pts_sec.is_finite().then_some((frame_no, pts_sec))
+}
+
+pub fn is_video_probe_marker(line: &str) -> bool {
+    line.trim() == "clipper.vframe=1"
+}
+
 pub fn is_audio_metadata_line(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.starts_with("lavfi.astats.")
+        || is_video_probe_marker(trimmed)
         || (trimmed.starts_with("frame:") && trimmed.contains("pts_time:"))
+}
+
+/// Tracks live FFmpeg `metadata=print` lines on stderr to estimate the wall-clock offset
+/// of video frame 0 relative to process spawn using `min(wall - pts_time)` over the first ~2s.
+#[derive(Clone, Debug, Default)]
+pub struct VideoProbeTracker {
+    pending_header: Option<(u64, f64, i64)>,
+    first_filter_pts_us: Option<i64>,
+    min_origin_us: Option<i64>,
+    sample_count: usize,
+}
+
+impl VideoProbeTracker {
+    pub fn clear_pending(&mut self) {
+        self.pending_header = None;
+    }
+
+    /// Feed a trimmed stderr line captured at `wall_us_rel` microseconds after `spawn`.
+    /// Returns `true` if the line is a metadata probe line that should not enter error logs.
+    pub fn feed_line(&mut self, line: &str, wall_us_rel: i64) -> bool {
+        if let Some((frame_no, pts_sec)) = parse_metadata_frame_header(line) {
+            self.pending_header = Some((frame_no, pts_sec, wall_us_rel));
+            return true;
+        }
+        if is_video_probe_marker(line) {
+            if let Some((_frame_no, pts_sec, hdr_wall_us)) = self.pending_header.take() {
+                let pts_us = (pts_sec * 1_000_000.0).round() as i64;
+                if self.first_filter_pts_us.is_none() {
+                    self.first_filter_pts_us = Some(pts_us);
+                }
+                if pts_sec <= 2.2 || self.sample_count < 2 {
+                    let candidate = hdr_wall_us - pts_us;
+                    self.min_origin_us =
+                        Some(self.min_origin_us.map_or(candidate, |prev| prev.min(candidate)));
+                    self.sample_count += 1;
+                }
+            }
+            return true;
+        }
+        self.pending_header = None;
+        false
+    }
+
+    /// Wall-clock offset (microseconds from `spawn`) of the first captured video frame.
+    pub fn frame0_offset_us(&self) -> Option<i64> {
+        self.min_origin_us
+            .map(|origin| origin + self.first_filter_pts_us.unwrap_or(0))
+    }
+}
+
+pub fn probe_first_video_pts_args(input: &Path) -> Vec<OsString> {
+    let mut command = args(["-hide_banner", "-loglevel", "info", "-i"]);
+    command.push(input.into());
+    command.extend(args([
+        "-map", "0:v:0", "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-",
+    ]));
+    command
+}
+
+pub fn parse_showinfo_first_pts_ms(log: &str) -> Option<f64> {
+    for line in log.lines() {
+        if !line.contains("Parsed_showinfo") {
+            continue;
+        }
+        if let Some(pts_sec) = line
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix("pts_time:"))
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
+            return Some(pts_sec * 1000.0);
+        }
+    }
+    None
 }
 
 pub fn poster_args(input: &Path, output: &Path) -> Vec<OsString> {
