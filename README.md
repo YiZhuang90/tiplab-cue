@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://cue.tiplab.org/#showcase">30s Voiced Demos</a> ·
+  <a href="https://cue.tiplab.org/#showcase">Live Bug Fix &amp; Demos</a> ·
   <a href="https://agentic.tiplab.org">TIPLab Agentic Suite</a> ·
   <a href="#why">Why</a> ·
   <a href="#how">How</a> ·
