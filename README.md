@@ -24,6 +24,10 @@
   <a href="#installation">Install</a>
 </p>
 
+<p align="center">
+  <img src="assets/visual-cue-intro.gif" alt="Visual Cue in 30 seconds: select a region, speak, Shift-click, circle the bug with the laser, and the agent fixes it from the clip" />
+</p>
+
 ---
 
 ## Why
