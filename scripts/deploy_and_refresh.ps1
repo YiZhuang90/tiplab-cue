@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$FfmpegPath = $env:LLM_CLIPPER_FFMPEG,
-    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\llm-clipper'),
-    [string]$ServerName = 'llm-clipper_llm_clipper',
+    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\cue'),
+    [string]$ServerName = 'cue_cue',
     [switch]$Build
 )
 
@@ -133,7 +133,7 @@ $summary = [ordered]@{
     daemon_pid          = $daemonProc.Id
     daemon_path         = $daemonProc.Path
     skills_installed    = $skillsInstalled
-    customization_url   = 'customization://llm-clipper'
+    customization_url   = 'customization://cue'
     disable_enable_mode = 'manual_ui_link_only'
 }
 $summary | ConvertTo-Json -Depth 4

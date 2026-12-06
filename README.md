@@ -14,6 +14,8 @@
   Hotkey-triggered region capture turns <strong>vision (video), voice (audio), pointing (live <code>Alt</code> laser), and physical events (keyboard &amp; mouse)</strong> into tiny MP4s and structured JSON cues delivered straight to Antigravity.
 </p>
 
+> **Platform & Privacy**: **Windows 10/11 (x64)** supported today (macOS planned). 100% local capture and encoding in a private `0700` auto-expiring ring cache (`%LOCALAPPDATA%\llm-clipper\ring`) — **zero telemetry or cloud uploads**. Optional keyboard/mouse capture runs only while recording is active and pauses automatically when stopped.
+
 <p align="center">
   <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Designed%20for-Antigravity-34d399?style=flat" alt="Designed for Antigravity" /></a>
   <a href="https://cue.tiplab.org"><img src="https://img.shields.io/badge/Website-cue.tiplab.org-10b981?style=flat" alt="Website" /></a>
@@ -125,7 +127,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 
 ## What
 
-**Cue** (`v0.2.2`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
+**Cue** (`v0.2.3`) is an ultra-lightweight Antigravity plugin (Tauri v2 tray daemon + pure Rust stdio MCP server + single-file `shadcn/ui` MCP App sidecar) built for zero-friction Human → Agent context capture.
 
 ### Core Capabilities
 
@@ -147,7 +149,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 - **Private Ring Cache & Agent Delivery**
   - **Private Auto-Cleaning Ring Cache**: Clips stay in a `0700` ring cache (`%LOCALAPPDATA%\llm-clipper\ring`, 30-min access lease, protecting newest + clipboard clips) unless explicitly saved via **Save As…** or **Save copy**.
   - **10s Auto-Fading Save Toast**: Non-blocking corner toast offering **Events/Keys** text summary copy, **Annotate**, **Save As…**, and auto-dismiss (hover pauses).
-  - **Dual-File Clipboard + Bundled Rules/Skills + MCP App**: Places `[.mp4, .events.json]` onto `CF_HDROP`; bundled `rules/AGENTS.md` + `skills/llm-clipper/SKILL.md` auto-pair pasted `<uuid>.mp4` files with `ring\<uuid>.events.json`; `clipper-mcp` exposes `10` tools (`get_latest_clip`, `wake_clipper_overlay`, `open_clipper`, etc.) and an embedded `< 1 MiB` `shadcn/ui` side pane.
+  - **Dual-File Clipboard + Bundled Rules/Skills + MCP App**: Places `[.mp4, .events.json]` onto `CF_HDROP`; bundled `rules/AGENTS.md` + `skills/cue/SKILL.md` auto-pair pasted `<uuid>.mp4` files with `ring\<uuid>.events.json`; `clipper-mcp` exposes `10` tools (`get_latest_clip`, `wake_clipper_overlay`, `open_clipper`, etc.) and an embedded `< 1 MiB` `shadcn/ui` side pane.
 
 ---
 
@@ -159,7 +161,7 @@ Every natural boss gesture you already make at your monitor maps to an unambiguo
 agy plugin install https://github.com/YiZhuang90/tiplab-cue
 ```
 
-Passes `agy plugin validate --strict` cleanly. On first MCP startup, [`scripts/mcp-launcher.ps1`](scripts/mcp-launcher.ps1) downloads and SHA-256-verifies the prebuilt Windows release binaries (`clipper-mcp`, `clipper-daemon`, DPI-aware `ffmpeg`) into `$PLUGIN_DATA` automatically—no Rust, Node.js, or manual FFmpeg setup required.
+Passes `agy plugin validate --strict` cleanly. On first MCP startup, [`scripts/mcp-launcher.mjs`](scripts/mcp-launcher.mjs) (run via Antigravity's built-in `node` runtime) downloads the exact version-pinned `v0.2.3` Windows release binaries (`clipper-mcp`, `clipper-daemon`, DPI-aware `ffmpeg`), verifies SHA-256 checksums against `SHA256SUMS.txt`, and caches them into `$PLUGIN_DATA` automatically—no Rust, external Node.js, or manual FFmpeg setup required.
 
 ### Option 2: One-Line PowerShell Installer (Windows, Zero Toolchain)
 
@@ -167,14 +169,14 @@ Passes `agy plugin validate --strict` cleanly. On first MCP startup, [`scripts/m
 irm https://raw.githubusercontent.com/YiZhuang90/tiplab-cue/main/scripts/install.ps1 | iex
 ```
 
-Downloads the full prebuilt plugin bundle from GitHub Releases, verifies SHA-256 checksums, and installs into `%USERPROFILE%\.gemini\config\plugins\llm-clipper`.
+Downloads the full prebuilt plugin bundle from GitHub Releases, verifies SHA-256 checksums, and installs into `%USERPROFILE%\.gemini\config\plugins\cue`.
 
 ### Option 3: Build & Install from Source on Windows
 
 Prerequisites: **Rust** (`cargo`, `rustc`), **Node.js & npm**, **FFmpeg** on `PATH` (or `-FfmpegPath`), Windows 10/11 (WebView2; optional Windows SDK `mt.exe`).
 
 ```powershell
-# Build UI + release binaries and install to %USERPROFILE%\.gemini\config\plugins\llm-clipper
+# Build UI + release binaries and install to %USERPROFILE%\.gemini\config\plugins\cue
 powershell -ExecutionPolicy Bypass -File .\scripts\install_plugin.ps1
 
 # Or inside an active Antigravity session after editing source:
@@ -227,11 +229,10 @@ When keyboard/mouse capture or laser annotations are present, Cue writes `<clip_
 
 ## Bundled Plugin Components
 
-- **`plugin.json`** — Antigravity plugin manifest (`displayName: "Cue"`).
-- **`mcp_config.json`** — Launches [`scripts/mcp-launcher.ps1`](scripts/mcp-launcher.ps1) via `powershell.exe` so `${PLUGIN_ROOT}` expands in `args`/`env`.
+- **`plugin.json`** — Antigravity plugin manifest (`name: "cue"`, `displayName: "Cue"`).
+- **`mcp_config.json`** — Launches [`scripts/mcp-launcher.mjs`](scripts/mcp-launcher.mjs) via Antigravity's built-in `node` runtime so `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expand cleanly.
 - **`rules/AGENTS.md`** — Always-on rule instructing the agent to auto-pair pasted `<uuid>.mp4` attachments with `%LOCALAPPDATA%\llm-clipper\ring\<uuid>.events.json`.
-- **`skills/llm-clipper/SKILL.md`** — Workflow instructions for `get_latest_clip`, `wake_clipper_overlay`, `open_clipper`, and multimodal video + events synthesis.
-- **`skills/llm-clipper-deploy/SKILL.md`** — Developer workflow for build verification and MCP hot-refresh.
+- **`skills/cue/SKILL.md`** — Workflow instructions for `get_latest_clip`, `wake_clipper_overlay`, `open_clipper`, and multimodal video + events synthesis.
 
 ---
 
@@ -251,7 +252,7 @@ tiplab-cue/
 ├── skills/                     # Bundled Antigravity skills
 ├── scripts/
 │   ├── install.ps1             # One-line zero-toolchain Windows installer
-│   ├── mcp-launcher.ps1        # Lazy Release fetcher & stdio bridge for `agy plugin install`
+│   ├── mcp-launcher.mjs        # Built-in Node lazy Release fetcher (strict vX.Y.Z + SHA-256) & stdio bridge
 │   ├── install_plugin.ps1      # Source build & deploy script
 │   └── deploy_and_refresh.ps1  # Build-check + deploy + Antigravity MCP refresh
 ├── .github/workflows/          # GitHub Actions CI Release builder
@@ -272,8 +273,9 @@ npm run build
 cd ..
 cargo test --workspace
 
-# MCP stdio JSON-RPC compliance test (10 tools)
+# MCP stdio & launcher compliance tests
 node tests/mcp_stdio.mjs
+node tests/mcp_launcher.mjs
 
 # Strict Antigravity plugin validation
 agy plugin validate --strict .
@@ -294,7 +296,7 @@ agy plugin validate --strict .
 
 Because **Antigravity** provides native omni-modal support (reading video + audio directly alongside structured tool/sidecar context), **Cue** ships first for **Antigravity on Windows**, and will next expand outward across agent harnesses and macOS:
 
-- ✅ **Current (`v0.2.2` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
+- ✅ **Current (`v0.2.3` — Live)**: Full Antigravity plugin on **Windows** (video + voice + keyboard/mouse + live `Alt`-hold laser + post-record review annotator + dual-file clipboard + MCP App sidecar).
 - 🔜 **Multi-Harness Expansion**: Package standalone binaries + generic MCP / `SKILL.md` adapters for other AI coding harnesses (Claude Code, Cursor, Codex, etc.).
 - 🔜 **macOS Parity**: Full macOS support via `CGEventTap` keyboard/mouse/laser capture and ScreenCaptureKit / `avfoundation`.
 - 🔜 **Antigravity Marketplace**: Submit partner bundle for one-click **+** installation inside Antigravity Customizations.

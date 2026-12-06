@@ -1,13 +1,9 @@
 {
   "mcpServers": {
-    "llm_clipper": {
-      "command": "powershell.exe",
+    "cue": {
+      "command": "node",
       "args": [
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "${PLUGIN_ROOT}/scripts/mcp-launcher.ps1"
+        "${PLUGIN_ROOT}/scripts/mcp-launcher.mjs"
       ],
       "env": {
         "LLM_CLIPPER_APP_HTML": "${PLUGIN_ROOT}/dist/app.html"

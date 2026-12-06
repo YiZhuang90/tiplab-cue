@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$FfmpegPath = $env:LLM_CLIPPER_FFMPEG,
-    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\llm-clipper'),
+    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\cue'),
     [switch]$SkipBuild
 )
 
@@ -107,12 +107,19 @@ try {
 
 Copy-Item -LiteralPath (Join-Path $root 'dist\app.html') -Destination $dist -Force
 Copy-Item -LiteralPath (Join-Path $root 'plugin.json') -Destination $Destination -Force
+Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $Destination -Force
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $Destination -Force
 $destScripts = Join-Path $Destination 'scripts'
 [void](New-Item -ItemType Directory -Path $destScripts -Force)
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mcp-launcher.ps1') -Destination (Join-Path $destScripts 'mcp-launcher.ps1') -Force
+$oldLauncher = Join-Path $destScripts 'mcp-launcher.ps1'
+if (Test-Path -LiteralPath $oldLauncher -PathType Leaf) { Remove-Item -LiteralPath $oldLauncher -Force }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mcp-launcher.mjs') -Destination (Join-Path $destScripts 'mcp-launcher.mjs') -Force
 foreach ($directory in @('assets', 'skills', 'rules')) {
     $srcDir = Join-Path $root $directory
     $targetDir = Join-Path $Destination $directory
+    if ($directory -eq 'skills' -and (Test-Path -LiteralPath $targetDir)) {
+        Remove-Item -LiteralPath $targetDir -Recurse -Force
+    }
     [void](New-Item -ItemType Directory -Path $targetDir -Force)
     Get-ChildItem -LiteralPath $srcDir -File -Recurse | ForEach-Object {
         $relative = $_.FullName.Substring($srcDir.Length).TrimStart('\', '/')
@@ -123,9 +130,9 @@ foreach ($directory in @('assets', 'skills', 'rules')) {
     }
 }
 $config = Get-Content -LiteralPath (Join-Path $root 'mcp_config.json') -Raw | ConvertFrom-Json
-$config.mcpServers.llm_clipper.command = ((Join-Path $bin 'clipper-mcp.exe') -replace '\\', '/')
-$config.mcpServers.llm_clipper.args = @()
+$config.mcpServers.cue.command = ((Join-Path $bin 'clipper-mcp.exe') -replace '\\', '/')
+$config.mcpServers.cue.args = @()
 if (!(Test-Path -LiteralPath (Join-Path $bin 'clipper-mcp.exe') -PathType Leaf)) { throw 'Missing Windows MCP executable.' }
 $json = $config | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText((Join-Path $Destination 'mcp_config.json'), $json, [Text.UTF8Encoding]::new($false))
-Write-Host "Installed Cue to $Destination. Refresh llm-clipper_llm_clipper in Antigravity."
+Write-Host "Installed Cue to $Destination. Refresh cue_cue in Antigravity."

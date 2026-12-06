@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = '',
-    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\llm-clipper')
+    [string]$Destination = (Join-Path $env:USERPROFILE '.gemini\config\plugins\cue')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,8 +60,8 @@ try {
     $binMcp = (Join-Path $Destination 'bin\clipper-mcp.exe') -replace '\\', '/'
     $mcpConfigPath = Join-Path $Destination 'mcp_config.json'
     $config = Get-Content -LiteralPath $mcpConfigPath -Raw | ConvertFrom-Json
-    $config.mcpServers.llm_clipper.command = $binMcp
-    $config.mcpServers.llm_clipper.args = @()
+    $config.mcpServers.cue.command = $binMcp
+    $config.mcpServers.cue.args = @()
     $json = $config | ConvertTo-Json -Depth 8
     [IO.File]::WriteAllText($mcpConfigPath, $json, [Text.UTF8Encoding]::new($false))
 

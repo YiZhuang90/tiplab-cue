@@ -1,13 +1,29 @@
 {
-  "name": "llm-clipper",
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cue",
   "displayName": "Cue",
-  "description": "Cue: Show it. Don't spell it. Zero jargon, precise capture, rich context — OS-level multimodal input layer (vision, voice, pointing, and keyboard/mouse events) for Antigravity.",
-  "version": "0.2.2",
-  "homepage": "https://cue.tiplab.org",
+  "version": "0.2.3",
+  "description": "Multimodal input layer for Windows: hotkey screen capture with voice, live Alt laser, keyboard/mouse events, and frame annotator.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open the Cue panel",
     "Review my latest recording",
     "Wake the capture overlay"
+  ],
+  "author": {
+    "name": "Yi Zhuang",
+    "url": "https://github.com/YiZhuang90"
+  },
+  "homepage": "https://cue.tiplab.org",
+  "repository": "https://github.com/YiZhuang90/tiplab-cue",
+  "license": "MIT",
+  "keywords": [
+    "screen-recorder",
+    "multimodal",
+    "video",
+    "voice",
+    "annotation",
+    "capture",
+    "bug-report"
   ]
 }

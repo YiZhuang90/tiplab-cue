@@ -1,4 +1,4 @@
-# Cue (llm-clipper)
+# Cue
 
 - For a recent recording, use `get_latest_clip` and pass its `mp4_path` to `read_file` (and read `events_path` if exact coordinates/timestamps are helpful). Ask the user to record again if the clip is unavailable.
 - **Auto-pair pasted recordings**: When the user pastes or attaches a Cue `.mp4` directly into Antigravity chat (`<uuid>.mp4` or uploaded video whose original filename is `<uuid>.mp4`), Antigravity's chat attachment paste handler drops `.json` files from `CF_HDROP`. Always proactively check and `read_file` the paired `%LOCALAPPDATA%\llm-clipper\ring\<uuid>.events.json` (on Windows) or call `get_latest_clip` alongside reading the `.mp4` so keyboard/mouse context is never missed.

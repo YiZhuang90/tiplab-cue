@@ -68,7 +68,9 @@ jobs:
         run: cargo build --release --locked -p clipper-mcp -p clipper-daemon
 
       - name: Run MCP stdio compliance test
-        run: node tests/mcp_stdio.mjs
+        run: |
+          node tests/mcp_stdio.mjs
+          node tests/mcp_launcher.mjs
 
       - name: Stage and package release archives
         shell: powershell
@@ -83,7 +85,9 @@ jobs:
           Copy-Item -LiteralPath 'dist/app.html' -Destination 'release_stage/plugin/dist/app.html' -Force
           Copy-Item -LiteralPath 'plugin.json' -Destination 'release_stage/plugin/plugin.json' -Force
           Copy-Item -LiteralPath 'mcp_config.json' -Destination 'release_stage/plugin/mcp_config.json' -Force
-          Copy-Item -LiteralPath 'scripts/mcp-launcher.ps1' -Destination 'release_stage/plugin/scripts/mcp-launcher.ps1' -Force
+          Copy-Item -LiteralPath 'README.md' -Destination 'release_stage/plugin/README.md' -Force
+          Copy-Item -LiteralPath 'LICENSE' -Destination 'release_stage/plugin/LICENSE' -Force
+          Copy-Item -LiteralPath 'scripts/mcp-launcher.mjs' -Destination 'release_stage/plugin/scripts/mcp-launcher.mjs' -Force
           foreach ($dir in @('assets', 'skills', 'rules')) {
             Copy-Item -Path $dir -Destination "release_stage/plugin/$dir" -Recurse -Force
           }

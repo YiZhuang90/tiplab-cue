@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-destination="${LLM_CLIPPER_PLUGIN_DIR:-$HOME/.gemini/config/plugins/llm-clipper}"
+destination="${LLM_CLIPPER_PLUGIN_DIR:-$HOME/.gemini/config/plugins/cue}"
 ffmpeg_path="${LLM_CLIPPER_FFMPEG:-$(command -v ffmpeg || true)}"
 if [[ ! -f "$ffmpeg_path" || ! -x "$ffmpeg_path" ]]; then
   printf '%s\n' 'Install FFmpeg or set LLM_CLIPPER_FFMPEG to the executable path.' >&2
@@ -36,7 +36,7 @@ install -m 0644 "$root/plugin.json" "$destination"
 cat > "$destination/mcp_config.json" <<'EOF'
 {
   "mcpServers": {
-    "llm_clipper": {
+    "cue": {
       "command": "env",
       "args": ["${PLUGIN_ROOT}/bin/clipper-mcp"],
       "env": {
@@ -49,4 +49,4 @@ EOF
 for directory in assets skills rules; do
   cp -R -- "$root/$directory/." "$destination/$directory/"
 done
-printf 'Installed Cue to %s. Refresh llm-clipper_llm_clipper in Antigravity.\n' "$destination"
+printf 'Installed Cue to %s. Refresh cue_cue in Antigravity.\n' "$destination"

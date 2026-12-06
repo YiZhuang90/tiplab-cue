@@ -8,7 +8,7 @@ import { type AppState, type Clip, type Language } from '../lib/types';
 import { cn, formatBytes, formatTime } from '../lib/utils';
 import '../index.css';
 
-const app = new App({ name: 'Cue', version: '0.2.2' });
+const app = new App({ name: 'Cue', version: '0.2.3' });
 
 function syncTheme(context?: Partial<McpUiHostContext>) {
   if (context?.theme) {
